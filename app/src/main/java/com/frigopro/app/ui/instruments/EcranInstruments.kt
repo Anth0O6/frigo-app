@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Warning
@@ -62,6 +63,7 @@ internal fun EcranAccueilInstruments(
     onAlerte: (() -> Unit)?,
     onRetour: (() -> Unit)?,
     onDirect: () -> Unit,
+    onDiagnostic: () -> Unit,
     onPression: () -> Unit,
     onVide: () -> Unit,
     onAjouter: () -> Unit,
@@ -83,6 +85,19 @@ internal fun EcranAccueilInstruments(
             TuileAction("Mesure\nen direct", Icons.Filled.Thermostat, onDirect, Modifier.weight(1f))
             TuileAction("Test de\npression", Icons.Filled.Compress, onPression, Modifier.weight(1f))
             TuileAction("Tirage\nau vide", Icons.Filled.Speed, onVide, Modifier.weight(1f))
+        }
+        Carte(relief = true, onClick = onDiagnostic) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Filled.Insights, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Diagnostic", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Le cycle sur le diagramme, les courbes, et les pistes de dépannage — sondes ou valeurs tapées",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         Section(intitule = "Mes instruments") {

@@ -15,6 +15,8 @@ enum class Poste(val libelle: String, val court: String) {
     LIQUIDE("Température liquide", "T liq."),
     REPRISE("Reprise d'air", "Reprise"),
     SOUFFLAGE("Soufflage", "Soufflage"),
+    /** L'air qui entre dans l'unité extérieure : le condenseur en froid, l'évaporateur en PAC. */
+    EXTERIEUR("Air extérieur", "Air ext."),
 }
 
 /** Une grandeur d'un instrument précis. */
@@ -71,6 +73,7 @@ object Affectation {
             ?.let { resultat[Poste.LIQUIDE] = it }
         parRole(Role.REPRISE)?.let { resultat[Poste.REPRISE] = it }
         parRole(Role.SOUFFLAGE)?.let { resultat[Poste.SOUFFLAGE] = it }
+        parRole(Role.EXTERIEUR)?.let { resultat[Poste.EXTERIEUR] = it }
         return resultat
     }
 

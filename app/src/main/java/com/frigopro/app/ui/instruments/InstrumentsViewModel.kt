@@ -16,6 +16,17 @@ import com.frigopro.app.data.SuiviRepository
 import android.net.Uri
 import com.frigopro.app.data.VerificationFluideRepository
 import com.frigopro.app.data.instruments.Affectation
+import com.frigopro.app.data.instruments.AirsEchangeurs
+import com.frigopro.app.data.instruments.Analyse
+import com.frigopro.app.data.instruments.AnalyseStabilite
+import com.frigopro.app.data.instruments.Application
+import com.frigopro.app.data.instruments.Cibles
+import com.frigopro.app.data.instruments.Detendeur
+import com.frigopro.app.data.instruments.EtatStabilite
+import com.frigopro.app.data.instruments.MoteurDiagnostic
+import com.frigopro.app.data.instruments.PointSession
+import com.frigopro.app.data.instruments.Stabilite
+import com.frigopro.app.data.instruments.Tendances
 import com.frigopro.app.data.instruments.BilanFrigo
 import com.frigopro.app.data.instruments.CalculFrigo
 import com.frigopro.app.data.instruments.Decouverte
@@ -79,7 +90,31 @@ data class EtatMesure(
     val plageSurchauffe: Plage = Plage(4.0, 8.0),
     val plageSousRefroidissement: Plage = Plage(3.0, 8.0),
     val historique: List<PointDirect> = emptyList(),
+    /**
+     * Ce qui est tapé à la main, poste par poste. Une saisie ne sert que là où
+     * aucune sonde ne répond : une sonde qui parle fait foi, et une valeur tapée
+     * il y a dix minutes ne doit pas la contredire en silence.
+     */
+    val saisies: Map<Poste, Double> = emptyMap(),
+    /** Les postes dont la valeur vient d'une saisie et non d'une sonde. */
+    val manuels: Set<Poste> = emptySet(),
 )
+
+/**
+ * Le mode Diagnostic : la machine, ses cibles, la session enregistrée et ce
+ * qu'en dit l'aide au dépannage.
+ */
+data class EtatDiagnostic(
+    val application: Application = Application.CLIM,
+    val detendeur: Detendeur = Detendeur.THERMOSTATIQUE,
+    val enregistrement: Boolean = false,
+    val points: List<PointSession> = emptyList(),
+    val stabilite: Stabilite = Stabilite(EtatStabilite.RECUL_INSUFFISANT),
+    val analyse: Analyse = Analyse(emptyList(), emptyList(), emptyList()),
+) {
+    val cibles: Cibles get() = Cibles.pour(detendeur, application)
+    val dureeS: Double get() = points.lastOrNull()?.secondes?.minus(points.first().secondes) ?: 0.0
+}
 
 enum class PhaseVide { ATTENTE, TIRAGE, REMONTEE, TERMINE }
 
@@ -152,6 +187,9 @@ class InstrumentsViewModel(
     private val _vide = MutableStateFlow(EtatEssaiVide())
     val vide: StateFlow<EtatEssaiVide> = _vide.asStateFlow()
 
+    private val _diagnostic = MutableStateFlow(EtatDiagnostic())
+    val diagnostic: StateFlow<EtatDiagnostic> = _diagnostic.asStateFlow()
+
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
@@ -159,6 +197,7 @@ class InstrumentsViewModel(
     private val debut = System.currentTimeMillis()
     private var essaiPression: Job? = null
     private var essaiVide: Job? = null
+    private var session: Job? = null
 
     init {
         viewModelScope.launch {
@@ -185,9 +224,11 @@ class InstrumentsViewModel(
             val auto = Affectation.automatique(liste, lectures)
             val choisies = m.choisies.filterValues { s -> liste.any { it.adresse == s.adresse } }
             val sources = auto + choisies
-            val valeurs = sources.mapNotNull { (poste, source) ->
+            val sondes = sources.mapNotNull { (poste, source) ->
                 Affectation.valeur(source, lectures)?.let { poste to it }
             }.toMap()
+            val manuels = m.saisies.keys - sondes.keys
+            val valeurs = m.saisies.filterKeys { it in manuels } + sondes
             val annonce = sources[Poste.BP]?.let { lectures[it.adresse]?.fluide }
                 ?.let { Fluides.normaliser(it) }?.takeIf { CourbesSaturation.couvert(it) }
             val fluide = fluideChoisi ?: annonce ?: m.fluide
@@ -207,11 +248,13 @@ class InstrumentsViewModel(
                 sources = sources,
                 choisies = choisies,
                 valeurs = valeurs,
+                manuels = manuels,
                 bilan = CalculFrigo.bilan(entrees),
                 courbeCouverte = CourbesSaturation.couvert(fluide),
                 verifie = Fluides.normaliser(fluide) in ver,
             )
         }
+        rafraichirDiagnostic()
     }
 
     /** Un réglage — fluide, mode, source — ne passe par aucun flux : on recalcule à la main. */
@@ -228,6 +271,8 @@ class InstrumentsViewModel(
     fun connecterTous() = bluetooth.connecterTous()
     fun deconnecterTous() {
         if (_pression.value.enCours || _vide.value.phase == PhaseVide.TIRAGE || _vide.value.phase == PhaseVide.REMONTEE) return
+        // Une session de diagnostic se poursuit hors de l'écran, comme un essai.
+        if (_diagnostic.value.enregistrement) return
         bluetooth.deconnecterTous()
     }
 
@@ -272,6 +317,10 @@ class InstrumentsViewModel(
 
     fun choisirMode(mode: ModeMachine) {
         _mesure.update { it.copy(mode = mode) }
+        val chaud = mode == ModeMachine.CHAUD
+        _diagnostic.update { d ->
+            if (d.application.chauffage == chaud) d else d.copy(application = if (chaud) Application.PAC else Application.CLIM)
+        }
         relancerCalcul()
     }
 
@@ -282,6 +331,104 @@ class InstrumentsViewModel(
 
     fun candidates(poste: Poste): List<Source> =
         Affectation.candidates(poste, connus.liste.value, bluetooth.etats.value.mapValues { it.value.lecture })
+
+    /** Une valeur tapée pour un poste ; `null` l'efface. */
+    fun saisir(poste: Poste, valeur: Double?) {
+        _mesure.update { m -> m.copy(saisies = if (valeur == null) m.saisies - poste else m.saisies + (poste to valeur)) }
+        relancerCalcul()
+    }
+
+    // — Diagnostic ————————————————————————————————————————————————————————
+
+    /** La PAC chauffe : c'est le mode de la mesure qui suit, pour que les deux écrans disent la même chose. */
+    fun choisirApplication(application: Application) {
+        _diagnostic.update { it.copy(application = application) }
+        val mode = if (application.chauffage) ModeMachine.CHAUD else ModeMachine.FROID
+        if (_mesure.value.mode != mode) choisirMode(mode) else rafraichirDiagnostic()
+    }
+
+    fun choisirDetendeur(detendeur: Detendeur) {
+        _diagnostic.update { it.copy(detendeur = detendeur) }
+        rafraichirDiagnostic()
+    }
+
+    /**
+     * Une session repart toujours de zéro : mêler les points d'une autre machine
+     * — ou de la même avant un réglage — ferait juger la stabilité sur un régime
+     * qui n'existe plus.
+     */
+    fun demarrerSession() {
+        session?.cancel()
+        _diagnostic.update { it.copy(enregistrement = true, points = emptyList()) }
+        val depart = System.currentTimeMillis()
+        session = viewModelScope.launch {
+            while (isActive) {
+                val m = _mesure.value
+                val b = m.bilan
+                val point = PointSession(
+                    secondes = (System.currentTimeMillis() - depart) / 1000.0,
+                    bpBar = m.valeurs[Poste.BP],
+                    hpBar = m.valeurs[Poste.HP],
+                    surchauffeK = b.surchauffeK,
+                    sousRefroidissementK = b.sousRefroidissementK,
+                    evaporationC = b.evaporationC,
+                    condensationC = b.condensationC,
+                    aspirationC = m.valeurs[Poste.ASPIRATION],
+                    liquideC = m.valeurs[Poste.LIQUIDE],
+                )
+                _diagnostic.update { it.copy(points = (it.points + point).takeLast(SESSION_MAX)) }
+                rafraichirDiagnostic()
+                delay(SESSION_PAS_MS)
+            }
+        }
+    }
+
+    fun arreterSession() {
+        session?.cancel()
+        session = null
+        _diagnostic.update { it.copy(enregistrement = false) }
+        rafraichirDiagnostic()
+    }
+
+    private fun rafraichirDiagnostic() {
+        val m = _mesure.value
+        _diagnostic.update { d ->
+            val chaud = d.application.chauffage
+            val airs = AirsEchangeurs(
+                entreeEvaporateurC = if (chaud) m.valeurs[Poste.EXTERIEUR] else m.valeurs[Poste.REPRISE],
+                entreeCondenseurC = if (chaud) m.valeurs[Poste.REPRISE] else m.valeurs[Poste.EXTERIEUR],
+            )
+            val stabilite = AnalyseStabilite.evaluer(d.points)
+            // Une tendance ne se lit que sur une fenêtre complète.
+            val tendances = if (stabilite.etat == EtatStabilite.RECUL_INSUFFISANT) Tendances() else stabilite.tendances
+            d.copy(
+                stabilite = stabilite,
+                analyse = MoteurDiagnostic.analyser(MoteurDiagnostic.indicateurs(m.bilan, airs), d.cibles, tendances),
+            )
+        }
+    }
+
+    /** Le diagnostic en clair, pour les notes d'une intervention. */
+    fun resumeDiagnostic(): String? {
+        val d = _diagnostic.value
+        val a = d.analyse
+        if (a.constats.isEmpty()) return null
+        val quand = LocalDateTime.now().format(FORMAT_HORODATAGE)
+        val constats = a.constats.joinToString(", ") { c ->
+            "${c.indicateur.court} ${Nombres.enTexte(c.valeur, c.indicateur.decimales)}${if (c.indicateur.unite.isEmpty()) "" else " " + c.indicateur.unite}"
+        }
+        val regime = when (d.stabilite.etat) {
+            EtatStabilite.STABLE -> "régime stabilisé"
+            EtatStabilite.EN_MOUVEMENT -> "régime non stabilisé"
+            EtatStabilite.RECUL_INSUFFISANT -> "relevé ponctuel"
+        }
+        val pistes = when {
+            a.pistes.isNotEmpty() -> a.pistes.joinToString("; ") { "${it.cause.intitule} (${it.confiance.libelle.lowercase()})" }
+            a.toutDansLesCibles -> "tout dans les cibles"
+            else -> "aucune piste"
+        }
+        return "Diagnostic $quand — ${Fluides.afficher(_mesure.value.fluide)}, ${d.application.libelle}, détendeur ${d.detendeur.libelle.lowercase()}, $regime : $constats. Pistes : $pistes."
+    }
 
     fun nomDe(adresse: String): String = connus.trouver(adresse)?.nom ?: adresse
 
@@ -500,6 +647,9 @@ class InstrumentsViewModel(
 
     companion object {
         private const val HISTORIQUE_MAX = 300
+        /** Un point toutes les cinq secondes, vingt minutes au plus. */
+        private const val SESSION_PAS_MS = 5_000L
+        private const val SESSION_MAX = 240
         private const val POINTS_MAX = 3_600
         private const val PAS_PRESSION_MS = 10_000L
         private const val PAS_VIDE_MS = 2_000L
