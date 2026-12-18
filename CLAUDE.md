@@ -1391,9 +1391,9 @@ exécutées en émulation) ; le détail octet par octet est dans le document
   Un manifold calcule les siennes, sur ses propres tables ; les mêler aux
   courbes de l'application ferait deux vérités. `CalculFrigo` lit la **rosée**
   à l'aspiration et la **bulle** au refoulement (voir `CoteCircuit`), et la règle
-  de la réglette s'applique telle quelle : surchauffe et sous-refroidissement
-  n'entrent dans un relevé que si la courbe du fluide a été vérifiée ; les
-  pressions, elles, y entrent toujours.
+  de la réglette s'applique telle quelle : un écart entre dans un relevé dès
+  qu'il existe, la marque « vérifiée » restant une information et non un
+  verrou.
 - **Le poste plutôt que l'instrument.** Le calcul ne connaît que `Poste` — BP,
   HP, aspiration, liquide, reprise, soufflage — et `Affectation.automatique`
   décide qui le remplit : le **rôle** donné à une sonde l'emporte, puis un
@@ -1750,6 +1750,7 @@ l'APK : un test rouge bloque la publication.
 | `TramesTestoTest` | Les messages SACP de testo Smart ; une notification de sonde et une de manifold ; un message recollé ; l'abonnement par propriété quand rien n'arrive |
 | `IdentificationTest` | Un EMG-40V Pro reconnu à son code constructeur, une sonde testo à son nom, un écouteur qui n'est pas un instrument |
 | `AffectationTest` | Un manifold seul remplit ses postes, un rôle l'emporte, deux manos font BP et HP, un instrument muet ne remplit rien |
+| `CourbesReferencesTest` | Les courbes recoupées avec des tables de fabricants (Honeywell, Hudson) indépendantes de CoolProp, à 0,3 K près, sur des mélanges à glissement |
 | `CalculFrigoTest` | Rosée pour la surchauffe et bulle pour le sous-refroidissement sur un R-448A, rien d'extrapolé, la plage visée |
 | `EssaisTest` | Une baisse due au refroidissement qui n'est pas une fuite, une vraie perte, le temps restant d'un tirage, une remontée humide contre une fuite |
 | `InstrumentsConnusTest` | Un nom qui survit au redémarrage, deux pinces identiques nommées et colorées différemment, un registre illisible |

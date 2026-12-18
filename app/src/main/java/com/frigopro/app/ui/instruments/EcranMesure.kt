@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -94,12 +93,6 @@ internal fun EcranMesureDirect(
 
         if (!mesure.courbeCouverte) {
             Encart(texte = "FrigoPro n'a pas la courbe de ${Fluides.afficher(mesure.fluide)} : pas de saturation, donc ni surchauffe ni sous-refroidissement.", alerte = true)
-        } else if (!mesure.reportable) {
-            Encart(
-                texte = "Courbe ${Fluides.afficher(mesure.fluide)} non vérifiée : les écarts s'affichent, mais seules les pressions entreront dans un relevé.",
-                icone = Icons.Filled.Info,
-                complement = "Vérifiez-la dans Outils › Réglette",
-            )
         }
         if (b.horsCourbe) Encart(texte = "Une pression sort de la plage de la courbe : rien n'est extrapolé.", alerte = true, icone = Icons.Filled.Warning)
         if (mesure.valeurs.isEmpty()) {

@@ -70,8 +70,12 @@ data class EtatMesure(
     val valeurs: Map<Poste, Double> = emptyMap(),
     val bilan: BilanFrigo = BilanFrigo(),
     val courbeCouverte: Boolean = true,
-    /** La courbe a été vérifiée : surchauffe et sous-refroidissement peuvent entrer dans un relevé. */
-    val reportable: Boolean = false,
+    /**
+     * La courbe a été recoupée par le technicien avec la table de son fournisseur.
+     * Comme dans la réglette, c'est une information et non un verrou : les
+     * courbes sont calculées par CoolProp, et justes.
+     */
+    val verifie: Boolean = false,
     val plageSurchauffe: Plage = Plage(4.0, 8.0),
     val plageSousRefroidissement: Plage = Plage(3.0, 8.0),
     val historique: List<PointDirect> = emptyList(),
@@ -205,7 +209,7 @@ class InstrumentsViewModel(
                 valeurs = valeurs,
                 bilan = CalculFrigo.bilan(entrees),
                 courbeCouverte = CourbesSaturation.couvert(fluide),
-                reportable = Fluides.normaliser(fluide) in ver,
+                verifie = Fluides.normaliser(fluide) in ver,
             )
         }
     }
@@ -285,9 +289,8 @@ class InstrumentsViewModel(
      * Le relevé du moment, dans une intervention du jour.
      *
      * Les pressions partent toujours : ce sont celles qu'on lit. Surchauffe et
-     * sous-refroidissement ne partent que si la courbe du fluide a été vérifiée —
-     * même règle que la réglette, et pour la même raison : une fois dans le relevé,
-     * le chiffre devient un fait signé par le client.
+     * sous-refroidissement partent dès qu'ils existent — c'est-à-dire dès que le
+     * fluide a une courbe et que la pression y tombe : même règle que la réglette.
      */
     fun enregistrerReleve(destination: Destination) {
         val m = _mesure.value
@@ -299,15 +302,11 @@ class InstrumentsViewModel(
                     equipementId = intervention.equipementId,
                     bpBar = m.valeurs[Poste.BP]?.arrondi(),
                     hpBar = m.valeurs[Poste.HP]?.arrondi(),
-                    surchauffeK = m.bilan.surchauffeK?.takeIf { m.reportable },
-                    sousRefroidissementK = m.bilan.sousRefroidissementK?.takeIf { m.reportable },
+                    surchauffeK = m.bilan.surchauffeK,
+                    sousRefroidissementK = m.bilan.sousRefroidissementK,
                 ),
             )
-            _message.value = if (m.reportable || (m.bilan.surchauffeK == null && m.bilan.sousRefroidissementK == null)) {
-                "Relevé enregistré dans ${destination.libelle}"
-            } else {
-                "Pressions enregistrées. Surchauffe et sous-refroidissement ne partent qu'une fois la courbe ${Fluides.afficher(m.fluide)} vérifiée."
-            }
+            _message.value = "Relevé enregistré dans ${destination.libelle}"
         }
     }
 
