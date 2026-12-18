@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -38,6 +39,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.frigopro.app.ui.composants.Carte
 import com.frigopro.app.ui.composants.BoutonCarre
 import com.frigopro.app.ui.composants.MargeEcran
+import com.frigopro.app.ui.instruments.InstrumentsRoute
 
 /**
  * Les outils de l'onglet, et ce que chacun répond.
@@ -52,6 +54,11 @@ enum class Outil(
     val sousTitre: String,
     val icone: ImageVector,
 ) {
+    INSTRUMENTS(
+        "Instruments connectés",
+        "Manifolds, pinces, vacuomètres · test de pression, vide",
+        Icons.Filled.Bluetooth,
+    ),
     REGLETTE(
         "Réglette pression / température",
         "Surchauffe et sous-refroidissement, dix-sept fluides",
@@ -102,6 +109,13 @@ fun OutilsRoute(
         return
     }
 
+    // Les instruments ont leurs propres écrans, et leur propre retour : ils ne
+    // tiennent pas dans le cadre d'un outil à une seule page.
+    if (outil == Outil.INSTRUMENTS) {
+        InstrumentsRoute(onFermer = { ouvert = null })
+        return
+    }
+
     CadreOutil(outil = outil, onFermer = { ouvert = null }, modifier = modifier) {
         when (outil) {
             Outil.REGLETTE -> CorpsReglette(
@@ -114,6 +128,7 @@ fun OutilsRoute(
                 onVerifier = viewModel::onVerifierFluide,
             )
 
+            Outil.INSTRUMENTS -> Unit
             Outil.CONVERTISSEUR -> OutilConvertisseur()
             Outil.BILAN -> OutilBilanPuissance()
             Outil.FGAS -> OutilControleEtancheite()

@@ -11,9 +11,9 @@ class TramesTestoTest {
     /** Les trames relevées en exécutant la bibliothèque native de testo Smart. */
     @Test
     fun `les messages retombent sur ceux de testo Smart`() {
-        assertEquals("560003000000" + "0c69023e81", TramesTesto.connecter().enHex())
-        assertEquals("200100000000" + "3abb", TramesTesto.endianness().enHex())
-        assertEquals("110400000000" + "f29a", TramesTesto.abonner(4).enHex())
+        assertEquals("560003000000" + "0c69023e81", TramesTesto.connecter().hex())
+        assertEquals("200100000000" + "3abb", TramesTesto.endianness().hex())
+        assertEquals("110400000000" + "f29a", TramesTesto.abonner(4).hex())
     }
 
     private fun f32(v: Float) = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(v).array()
@@ -46,7 +46,7 @@ class TramesTestoTest {
         val sorties = a.ajouter(message.copyOfRange(10, message.size))
         assertEquals(1, sorties.size)
         assertEquals(TramesTesto.Type.NOTIFICATION, sorties[0].typeConnu)
-        assertEquals(charge.enHex(), sorties[0].charge.enHex())
+        assertEquals(charge.hex(), sorties[0].charge.hex())
     }
 
     @Test
@@ -55,4 +55,6 @@ class TramesTestoTest {
         assertTrue(pilote.relance(1_000).isEmpty())
         assertEquals(2, pilote.relance(5_000).size)
     }
+
+    private fun ByteArray.hex() = enHex().replace(" ", "").lowercase()
 }

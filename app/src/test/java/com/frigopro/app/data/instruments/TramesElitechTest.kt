@@ -10,9 +10,9 @@ class TramesElitechTest {
     /** Les trois trames relevées dans Elitech Tools, contrôle compris. */
     @Test
     fun `les commandes retombent sur les trames de l'application Elitech`() {
-        assertEquals("aa5500110400000001007900050619" + "0d0a", TramesElitech.demarrerEnvoi(0x0400).enHex())
-        assertEquals("aa550011040000000200030010" + "10bd0d0a", TramesElitech.lireRegistres(0x0400, 0x0003, 0x0010).enHex())
-        assertEquals("aa5500110400000002" + "0fa00009ec8f0d0a", TramesElitech.lireRegistres(0x0400, 0x0FA0, 9).enHex())
+        assertEquals("aa5500110400000001007900050619" + "0d0a", TramesElitech.demarrerEnvoi(0x0400).hex())
+        assertEquals("aa550011040000000200030010" + "10bd0d0a", TramesElitech.lireRegistres(0x0400, 0x0003, 0x0010).hex())
+        assertEquals("aa5500110400000002" + "0fa00009ec8f0d0a", TramesElitech.lireRegistres(0x0400, 0x0FA0, 9).hex())
     }
 
     @Test
@@ -78,7 +78,7 @@ class TramesElitechTest {
         assertTrue(a.ajouter(trame.copyOfRange(20, 40)).isEmpty())
         val sorties = a.ajouter(trame.copyOfRange(40, trame.size))
         assertEquals(1, sorties.size)
-        assertEquals(trame.enHex(), sorties[0].enHex())
+        assertEquals(trame.hex(), sorties[0].hex())
     }
 
     @Test
@@ -86,4 +86,6 @@ class TramesElitechTest {
         val trame = mesure(0x0132, ByteArray(48)).also { it[20] = 9 }
         assertTrue(AssembleurElitech().ajouter(trame).isEmpty())
     }
+
+    private fun ByteArray.hex() = enHex().replace(" ", "").lowercase()
 }
