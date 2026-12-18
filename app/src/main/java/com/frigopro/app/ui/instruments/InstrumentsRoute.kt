@@ -29,7 +29,7 @@ import com.frigopro.app.ui.envoyerDocument
 import kotlinx.coroutines.launch
 
 /** Les écrans des instruments, une seule profondeur à la fois. */
-enum class VueInstruments { ACCUEIL, RECHERCHE, FICHE, DIRECT, SOURCES, PRESSION, VIDE }
+enum class VueInstruments { ACCUEIL, RECHERCHE, FICHE, DIRECT, SOURCES, PRESSION, VIDE, DIAGNOSTIC }
 
 /** Les permissions Bluetooth, qui ne sont pas les mêmes avant et après Android 12. */
 private val PERMISSIONS: Array<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -64,6 +64,7 @@ fun InstrumentsRoute(
     val mesure by viewModel.mesure.collectAsStateWithLifecycle()
     val pression by viewModel.pression.collectAsStateWithLifecycle()
     val vide by viewModel.vide.collectAsStateWithLifecycle()
+    val diagnostic by viewModel.diagnostic.collectAsStateWithLifecycle()
     val destinations by viewModel.destinations.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
 
@@ -111,6 +112,7 @@ fun InstrumentsRoute(
             onAlerte = alerte?.second,
             onRetour = null,
             onDirect = { onVue(VueInstruments.DIRECT) },
+            onDiagnostic = { onVue(VueInstruments.DIAGNOSTIC) },
             onPression = { onVue(VueInstruments.PRESSION) },
             onVide = { onVue(VueInstruments.VIDE) },
             onAjouter = { onVue(VueInstruments.RECHERCHE) },
@@ -161,6 +163,19 @@ fun InstrumentsRoute(
             onMode = viewModel::choisirMode,
             onSources = { onVue(VueInstruments.SOURCES) },
             onEnregistrer = { enregistrer = true },
+            onRetour = { onVue(VueInstruments.ACCUEIL) },
+        )
+
+        VueInstruments.DIAGNOSTIC -> EcranDiagnostic(
+            mesure = mesure,
+            diagnostic = diagnostic,
+            onFluide = viewModel::choisirFluide,
+            onApplication = viewModel::choisirApplication,
+            onDetendeur = viewModel::choisirDetendeur,
+            onSaisir = viewModel::saisir,
+            onDemarrer = viewModel::demarrerSession,
+            onArreter = viewModel::arreterSession,
+            onJoindre = { joindre = viewModel::resumeDiagnostic },
             onRetour = { onVue(VueInstruments.ACCUEIL) },
         )
 

@@ -147,6 +147,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │       ├── Pilotes.kt         # caractéristiques, ouverture, relances
 │       │   │       ├── Postes.kt          # qui mesure quoi : BP, HP, aspiration…
 │       │   │       ├── CalculFrigo.kt     # saturations, surchauffe, sous-refroidissement
+│       │   │       ├── Diagnostic.kt      # sept indicateurs, signatures des causes, stabilité
 │       │   │       ├── Essais.kt          # test de pression, tirage au vide
 │       │   │       ├── InstrumentsConnus.kt  # le registre, nommé par le technicien
 │       │   │       └── GestionnaireInstruments.kt  # le seul à connaître android.bluetooth
@@ -1429,6 +1430,43 @@ exécutées en émulation) ; le détail octet par octet est dans le document
   terminent en un **résumé ajouté aux notes** d'une intervention du jour, ou en
   un PDF partagé (`PdfEssai`). Les connexions ne sont pas coupées en quittant
   l'écran tant qu'un essai tourne.
+- **Le mode Diagnostic** (`Diagnostic.kt`, `EcranDiagnostic`) prolonge
+  `Depannage`, qui ne regardait que la surchauffe et le sous-refroidissement à
+  seuils fixes. Il en garde le parti — **des pistes, jamais un verdict**, chacune
+  avec le contrôle qui la tranche — et regarde **sept indicateurs** : les deux
+  écarts, l'**approche évaporateur** (air entrant − rosée), l'**approche
+  condenseur** (bulle − air entrant), l'écart d'air, le taux de compression, et
+  les **tendances** d'une session. C'est ce qui sépare des causes que les deux
+  écarts confondent : un évaporateur encrassé et un détendeur trop ouvert donnent
+  tous deux une surchauffe basse, l'approche évaporateur les départage.
+  Chaque cause est une **signature** — ce que chaque indicateur devrait montrer
+  si elle était la bonne —, et son score est ce qui la soutient moins ce qui la
+  contredit, rapporté à ce qui a pu être jugé. **Un indicateur absent ne compte
+  ni pour ni contre** : un relevé à deux grandeurs s'analyse comme un relevé à
+  sept, en piste moins sûre, et l'écran dit ce qu'il faudrait brancher pour
+  départager. Une signature faite seulement de « dans la cible » ne désigne pas
+  une panne. Les plages viennent du **détendeur** (un capillaire ne se juge pas
+  sur la plage d'un électronique) et de l'**usage** (clim, froid positif,
+  négatif, PAC) ; ce sont des ordres de grandeur du métier et non des valeurs
+  constructeur, et elles se choisissent sur l'écran faute d'être portées par la
+  fiche machine.
+  **La stabilisation se juge avant le reste** (`AnalyseStabilite`, trois minutes
+  à un point toutes les cinq secondes) : un relevé pris pendant la mise en
+  régime trompe, et c'est la première chose que demande un formateur. Une
+  surchauffe qui oscille en traversant sa moyenne est un **pompage**, qui se
+  règle au détendeur ; une surchauffe qui dérive s'attend. Les deux ne se voient
+  que sur des courbes, d'où la session, tenue dans le ViewModel comme les essais
+  et qui garde les connexions ouvertes hors de l'écran.
+  **Les valeurs se tapent là où aucune sonde ne répond** (`EtatMesure.saisies`) :
+  le diagnostic sert sans instrument connecté, et une sonde qui parle fait foi
+  sur une saisie ancienne. Le poste **Air extérieur** est arrivé pour l'approche
+  du condenseur — de l'évaporateur en PAC, où les rôles s'inversent.
+  Le **diagramme pression-température** pose le cycle sur les deux courbes du
+  fluide, pressions en échelle logarithmique graduée en relatif : le trait de
+  la surchauffe va de la rosée à l'aspiration, celui du sous-refroidissement de
+  la bulle au liquide, et la traîne d'une session montre d'où vient le cycle
+  pendant qu'on charge. Ce n'est pas un diagramme enthalpique : il faudrait les
+  enthalpies des vingt-trois fluides, et c'est la suite naturelle.
 - Les instruments ont leur **onglet**, Mesures (voir la coquille) : ils ont
   commencé dans les Outils de l'Atelier, trop loin pour un geste de chaque mise
   en service. `InstrumentsRoute` tient ses propres vues avec le même parti — un écran en
@@ -1760,6 +1798,7 @@ l'APK : un test rouge bloque la publication.
 | `IdentificationTest` | Un EMG-40V Pro reconnu à son code constructeur, une sonde testo à son nom, un écouteur qui n'est pas un instrument |
 | `AffectationTest` | Un manifold seul remplit ses postes, un rôle l'emporte, deux manos font BP et HP, un instrument muet ne remplit rien |
 | `CourbesReferencesTest` | Les courbes recoupées avec des tables de fabricants (Honeywell, Hudson) indépendantes de CoolProp, à 0,4 K près, sur des mélanges à glissement |
+| `DiagnosticTest` | Le manque de fluide complet en piste forte, le sous-refroidissement qui sépare un filtre colmaté d'un manque, l'approche évaporateur qui sépare un évaporateur encrassé d'un détendeur ouvert, le compresseur vu aux deux approches, rien proposé quand tout est dans les cibles ni quand rien n'est mesuré, l'indicateur absent réclamé et jamais compté, le pompage qui ne sort que des courbes, la plage qui dépend du détendeur ; la stabilité jugée sur trois minutes, la HP qui monte, l'oscillation distinguée de la dérive |
 | `CalculFrigoTest` | Rosée pour la surchauffe et bulle pour le sous-refroidissement sur un R-448A, rien d'extrapolé, la plage visée |
 | `EssaisTest` | Une baisse due au refroidissement qui n'est pas une fuite, une vraie perte, le temps restant d'un tirage, une remontée humide contre une fuite |
 | `InstrumentsConnusTest` | Un nom qui survit au redémarrage, deux pinces identiques nommées et colorées différemment, un registre illisible |
@@ -2944,6 +2983,12 @@ place » venant en tête :
 - **Plages visées réglables** pour la surchauffe et le sous-refroidissement
   (4–8 K et 3–8 K aujourd'hui) : un détendeur électronique et un capillaire ne
   visent pas la même chose, et la valeur pourrait venir de la fiche machine.
+- **Le diagnostic, suite** : le diagramme enthalpique (log P-h), qui demande les
+  enthalpies des fluides — `donnees/genere-courbes.py` peut les tirer de CoolProp
+  comme les saturations ; le type de détendeur et l'usage portés par la fiche
+  machine, plutôt que choisis à chaque fois ; une explication en clair par une
+  IA, en option et par le relais, qui reprendrait les pistes du moteur sans les
+  remplacer.
 - **Optimisation des trajets** depuis la vue semaine. Le calcul d'itinéraire est
   désormais là (`ServiceItineraire`) ; il manque l'ordonnancement d'une journée,
   qui est un problème d'un autre ordre — et la question de ce qu'il coûte en appels

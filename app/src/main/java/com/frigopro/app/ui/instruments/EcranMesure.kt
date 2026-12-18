@@ -175,27 +175,33 @@ internal fun EcranMesureDirect(
     }
 
     if (choixFluide) {
-        AlertDialog(
-            onDismissRequest = { choixFluide = false },
-            title = { Text("Fluide") },
-            text = {
-                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                    items(CourbesSaturation.fluidesCouverts) { f ->
-                        Text(
-                            Fluides.afficher(f),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (Fluides.normaliser(f) == Fluides.normaliser(mesure.fluide)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onFluide(f); choixFluide = false }
-                                .padding(vertical = 12.dp),
-                        )
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { choixFluide = false }) { Text("Fermer") } },
-        )
+        DialogueFluide(fluide = mesure.fluide, onChoisir = { onFluide(it); choixFluide = false }, onFermer = { choixFluide = false })
     }
+}
+
+/** Le choix du fluide, parmi ceux dont FrigoPro a la courbe. */
+@Composable
+internal fun DialogueFluide(fluide: String, onChoisir: (String) -> Unit, onFermer: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onFermer,
+        title = { Text("Fluide") },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                items(CourbesSaturation.fluidesCouverts) { f ->
+                    Text(
+                        Fluides.afficher(f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (Fluides.normaliser(f) == Fluides.normaliser(fluide)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onChoisir(f) }
+                            .padding(vertical = 12.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onFermer) { Text("Fermer") } },
+    )
 }
 
 internal fun couleurPosition(p: Position?): Color = when (p) {
