@@ -25,6 +25,9 @@ import com.frigopro.app.data.StockagePhotos
 import com.frigopro.app.data.SuiviRepository
 import com.frigopro.app.data.TypeInterventionRepository
 import com.frigopro.app.data.VerificationFluideRepository
+import com.frigopro.app.data.instruments.GestionnaireInstruments
+import com.frigopro.app.data.instruments.InstrumentsConnus
+import com.frigopro.app.data.instruments.PreferencesInstruments
 
 /**
  * Assemblage manuel des dépendances de l'application.
@@ -127,5 +130,19 @@ class ConteneurApp(private val contexte: Context) {
 
     val fichiers: FichiersExternes by lazy {
         FichiersExternes(contexte.applicationContext.contentResolver)
+    }
+
+    /** Les instruments appairés, nommés par le technicien (voir [InstrumentsConnus]). */
+    val instrumentsConnus: InstrumentsConnus by lazy {
+        InstrumentsConnus(PreferencesInstruments(contexte.applicationContext))
+    }
+
+    /**
+     * Le Bluetooth des instruments. Un seul pour toute l'application : une sonde
+     * ne se connecte qu'à un client à la fois, et deux gestionnaires se la
+     * disputeraient.
+     */
+    val instruments: GestionnaireInstruments by lazy {
+        GestionnaireInstruments(contexte.applicationContext, instrumentsConnus)
     }
 }

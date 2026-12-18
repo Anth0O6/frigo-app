@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-        La seule permission de l'application, et elle ne sert qu'au calcul
+        La seule permission réseau de l'application, et elle ne sert qu'au calcul
         d'itinéraire (voir `ItineraireRelais`) : aucune API Android ne calcule
         une route hors ligne. L'application ne contacte qu'un seul hôte, le
         relais du projet, et n'y envoie que deux adresses — aucune clé ne part
@@ -11,8 +12,8 @@
         technicien au fond d'une chambre froide n'a pas de signal.
 
         `INTERNET` est une permission dite normale : elle ne se demande pas à
-        l'utilisateur, elle se déclare. Ni caméra, ni stockage, ni position : les
-        photos passent par une application tierce, et le point de départ se
+        l'utilisateur, elle se déclare. Ni caméra ni stockage : les photos
+        passent par une application tierce, et le point de départ d'un trajet se
         saisit plutôt que de se relever au GPS.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -27,6 +28,36 @@
         réclamée avant d'avoir montré à quoi elle sert se refuse.
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+        Les instruments connectés : manifolds, pinces et vacuomètres Elitech et
+        testo, en Bluetooth basse consommation (voir `GestionnaireInstruments`).
+
+        Depuis Android 12, chercher et se connecter sont deux permissions à part,
+        et `neverForLocation` déclare que la recherche ne sert pas à localiser le
+        téléphone : la position n'est alors pas demandée. Avant Android 12, le
+        système l'exige pour toute recherche Bluetooth — d'où la position, limitée
+        à ces versions par `maxSdkVersion`, et dont l'application ne lit rien.
+    -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
+
+    <!-- Le Bluetooth est un plus : un téléphone sans lui garde tout le reste. -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
 
     <application
         android:name=".FrigoProApplication"

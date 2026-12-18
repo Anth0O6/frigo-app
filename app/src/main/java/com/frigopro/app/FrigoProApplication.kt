@@ -10,6 +10,7 @@ class FrigoProApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        RapportPlantage.installer(this)
         // Le canal et le travail quotidien, posés ici parce que c'est le seul
         // endroit qui s'exécute même quand l'application est ouverte par une
         // notification. Ni l'un ni l'autre ne touche la base : le conteneur

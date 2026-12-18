@@ -1,5 +1,6 @@
 package com.frigopro.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.frigopro.app.data.Parametres
 import com.frigopro.app.ui.EcranDemarrage
+import com.frigopro.app.ui.EcranPlantage
 import com.frigopro.app.ui.FrigoProApp
 import com.frigopro.app.ui.theme.FrigoProTheme
 
@@ -25,6 +27,34 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        // Un plantage au lancement précédent : on le montre avant toute chose,
+        // sans ouvrir la base, au cas où ce serait elle qui l'a causé.
+        val rapport = RapportPlantage.lire(this)
+        if (rapport != null) {
+            setContent {
+                FrigoProTheme(sombre = true, modeGants = false) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        EcranPlantage(
+                            rapport = rapport,
+                            onEnvoyer = {
+                                val envoi = Intent(Intent.ACTION_SEND)
+                                    .setType("text/plain")
+                                    .putExtra(Intent.EXTRA_SUBJECT, "FrigoPro : rapport de plantage")
+                                    .putExtra(Intent.EXTRA_TEXT, rapport)
+                                startActivity(Intent.createChooser(envoi, "Envoyer le rapport"))
+                            },
+                            onContinuer = {
+                                RapportPlantage.effacer(this)
+                                recreate()
+                            },
+                        )
+                    }
+                }
+            }
+            return
+        }
+
         val parametres = (application as FrigoProApplication).conteneur.parametres.parametres
 
         setContent {

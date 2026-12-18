@@ -31,6 +31,13 @@ journalière au contrôle annuel — s'affectent à autant de machines qu'il fau
 remet au client en fin d'année. Les données sont persistées localement, et
 exportables dans une archive de sauvegarde.
 
+Les Outils ouvrent aussi les **instruments connectés** : manifolds, manos,
+pinces, thermomètres et vacuomètres Elitech et testo, en Bluetooth. On les
+nomme (« Pince aspi »), on leur donne un rôle et une couleur, et ils
+alimentent une mesure en direct — surchauffe et sous-refroidissement calculés
+sur les courbes de FrigoPro —, un **test de pression** compensé en température
+et un **tirage au vide** jugé sur sa remontée.
+
 ## Stack
 
 | Élément | Choix |
@@ -62,6 +69,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   ├── FrigoProApplication.kt  # porte le conteneur de dépendances
 │       │   ├── ConteneurApp.kt         # assemblage base ← dépôt
 │       │   ├── MainActivity.kt         # unique activité, héberge l'arbre Compose
+│       │   ├── RapportPlantage.kt      # le dernier plantage, lu au lancement suivant
 │       │   ├── data/               # modèle, base et source de données
 │       │   │   ├── Intervention.kt
 │       │   │   ├── Client.kt
@@ -129,7 +137,19 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │   ├── ClientDao.kt
 │       │   │   ├── FrigoProDatabase.kt
 │       │   │   ├── InterventionRepository.kt
-│       │   │   └── ClientRepository.kt
+│       │   │   ├── ClientRepository.kt
+│       │   │   └── instruments/           # Bluetooth des instruments (voir « Instruments connectés »)
+│       │   │       ├── Octets.kt          # CRC-16 Modbus, lectures gros/petit-boutistes
+│       │   │       ├── Grandeurs.kt       # Grandeur, Mesure, Lecture : ce qu'on a appris
+│       │   │       ├── Identification.kt  # qui est cet appareil, d'après sa publicité
+│       │   │       ├── TramesElitech.kt   # protocole AA 55 (et FF 55, AT, expérimentaux)
+│       │   │       ├── TramesTesto.kt     # protocole SACP de testo
+│       │   │       ├── Pilotes.kt         # caractéristiques, ouverture, relances
+│       │   │       ├── Postes.kt          # qui mesure quoi : BP, HP, aspiration…
+│       │   │       ├── CalculFrigo.kt     # saturations, surchauffe, sous-refroidissement
+│       │   │       ├── Essais.kt          # test de pression, tirage au vide
+│       │   │       ├── InstrumentsConnus.kt  # le registre, nommé par le technicien
+│       │   │       └── GestionnaireInstruments.kt  # le seul à connaître android.bluetooth
 │       │   └── ui/                 # écrans, ViewModels et thème
 │       │       ├── FrigoProApp.kt      # coquille : les cinq onglets et la roue des Réglages
 │       │       ├── EcranDemarrage.kt  # logo, anneau et nom, le temps que ce soit prêt
@@ -207,6 +227,9 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │       ├── Nombres.kt           # virgule décimale à la saisie
 │       │       ├── Recherche.kt         # accents repliés, mots cherchés séparément
 │       │       ├── composants/          # le vocabulaire visuel commun
+│       │       ├── instruments/         # accueil, recherche, fiche, mesure,
+│       │       │                        # sources, essais, PDF d'un essai
+│       │       ├── EcranPlantage.kt     # le rapport montré après un plantage
 │       │       ├── EcranEquipement.kt  # photos et historique d'une machine
 │       │       ├── EquipementsViewModel.kt
 │       │       ├── PhotoChargee.kt     # décodage d'une image à la demande
@@ -1331,6 +1354,77 @@ La saisie se fait dans une `ModalBottomSheet` plutôt que sur une destination
 dédiée : un seul écran, pas de navigation. Ajouter une vraie destination
 impliquera d'introduire un graphe de navigation et d'y déplacer la coquille.
 
+### Instruments connectés
+
+Le but est que **n'importe quel instrument Elitech ou testo** fonctionne, et que
+les deux marques se mêlent sur la même mesure — un manifold Elitech avec des
+pinces testo, par exemple. Les protocoles ont été relevés dans Elitech Tools 6.3
+et testo Smart 32.1 (code Java, module JavaScript, bibliothèques natives
+exécutées en émulation) ; le détail octet par octet est dans le document
+« Protocoles Bluetooth Elitech et testo », et l'essentiel en tête de
+`TramesElitech` et `TramesTesto`.
+
+- **Deux protocoles, une seule sortie.** `TramesElitech` (service `FCFD`, trames
+  `AA 55` à CRC-16 Modbus) et `TramesTesto` (service `FFF0`, protocole SACP à
+  deux CRC) rendent tous deux une `Lecture` : des `Mesure` en unités de
+  l'application — bar **relatifs**, °C, µm —, et des `Anomalie` à part. Un code
+  « sonde absente » n'est jamais un zéro : il manque, et l'écran le dit. Tout ce
+  qui touche aux octets est pur Kotlin et éprouvé sur la JVM ; seul
+  `GestionnaireInstruments` connaît `android.bluetooth`, comme `StockagePhotos`
+  est seul à connaître `BitmapFactory`.
+- **Le pilote sépare le dialogue du transport.** `Pilote` dit sur quelles
+  caractéristiques écouter et écrire, quoi envoyer à l'ouverture et quand
+  relancer ; la connexion fait la file des opérations GATT (une à la fois,
+  qu'Android l'exige ou perde des écritures), l'abonnement par le descripteur
+  `2902` et la reconnexion. Si le service attendu manque, elle prend la première
+  paire notification / écriture d'un service propriétaire : c'est ainsi que
+  parlent les anciens modules série, dont les identifiants varient.
+- **testo se décrit lui-même**, mais son abonnement n'a pas pu être vérifié sur
+  une vraie sonde. `PiloteTesto` s'abonne d'abord globalement, puis propriété
+  par propriété avec et sans le préfixe `DeviceParam.`, puis interroge : les
+  trois graphies existent dans les listes de fonctions, une seule sonde dira la
+  bonne. L'unité des pressions testo est déduite de leur ordre de grandeur.
+- **Les familles marquées `experimentale`** (anciens SMG/LMG en `FF 55`,
+  PGW/VGW en ASCII `AT+`) sont décodées sans appareil sous la main ; la fiche le
+  dit, et invite à comparer une fois à l'écran de l'instrument.
+- **Les saturations sont celles de FrigoPro, jamais celles de l'instrument.**
+  Un manifold calcule les siennes, sur ses propres tables ; les mêler aux
+  courbes de l'application ferait deux vérités. `CalculFrigo` lit la **rosée**
+  à l'aspiration et la **bulle** au refoulement (voir `CoteCircuit`), et la règle
+  de la réglette s'applique telle quelle : surchauffe et sous-refroidissement
+  n'entrent dans un relevé que si la courbe du fluide a été vérifiée ; les
+  pressions, elles, y entrent toujours.
+- **Le poste plutôt que l'instrument.** Le calcul ne connaît que `Poste` — BP,
+  HP, aspiration, liquide, reprise, soufflage — et `Affectation.automatique`
+  décide qui le remplit : le **rôle** donné à une sonde l'emporte, puis un
+  manifold remplit ses quatre postes comme son propre écran. L'écran « Qui
+  mesure quoi » permet de corriger, et dit d'où vient chaque chiffre.
+- **Le registre n'est pas en base.** `InstrumentsConnus` est un JSON dans les
+  préférences : une sonde appairée est un réglage du téléphone, pas une donnée
+  de l'entreprise — son adresse Bluetooth n'a pas de sens sur un autre
+  téléphone, et elle n'a rien à faire dans une sauvegarde. La mettre en base
+  aurait coûté une migration, un schéma et un format de sauvegarde pour
+  quelque chose qui se refait en deux gestes.
+- **Le test de pression juge la variation compensée** : la pression finale
+  ramenée à la température du départ, en absolus et en kelvins. La variation
+  brute reste affichée — c'est elle que montre le manomètre. Sans sonde de
+  température, la brute fait foi, et l'écran le dit.
+- **Le tirage au vide** estime le temps restant sur la pente du logarithme du
+  vide (une descente exponentielle est une droite en log), et n'affiche rien
+  tant que la courbe ne descend pas : un compte à rebours qui ne finit jamais
+  est pire que pas de compte à rebours. La remontée se juge à sa **forme** — une
+  courbe qui se couche est de l'humidité, une droite est une fuite.
+- **Les essais vivent dans le ViewModel**, et non en base : ils survivent à un
+  changement d'onglet — indispensable pour un test d'une heure — et se
+  terminent en un **résumé ajouté aux notes** d'une intervention du jour, ou en
+  un PDF partagé (`PdfEssai`). Les connexions ne sont pas coupées en quittant
+  l'écran tant qu'un essai tourne.
+- Les instruments s'ouvrent depuis les **Outils** de l'Atelier, en tête de
+  liste, plutôt que depuis un onglet de plus : c'est un outil de métier qu'on
+  sort à la mise en service, pas une donnée qu'on tient. `InstrumentsRoute`
+  tient ses propres vues avec le même parti — un écran en
+  remplace un autre, un `BackHandler` remonte d'un cran.
+
 ### Deux choix faits pour une synchronisation future
 
 L'application est locale et le restera tant qu'un seul technicien l'utilise.
@@ -1652,6 +1746,13 @@ l'APK : un test rouge bloque la publication.
 | `RechercheGlobaleTest` | Rien de cherché ni de compté à vide, chaque famille aux règles de `Recherche`, la machine trouvée par sa zone et par son client, le plafond qui dit le compte complet |
 | `RechercheTest` | Accents repliés dans les deux sens, mots cherchés séparément et tous requis, numéro retrouvé sans sa ponctuation, zone trouvée comme le reste, un avoir trouvé par son numéro et par celui de sa facture, le carnet trouvé par la zone, le parc filtré sur les seules machines désignées, l'unité qui ramène son groupe |
 | `ReglagesManquantsTest` | Ce que l'accueil réclame sur une installation neuve, ce qu'il cesse de réclamer, et le taux facturé qui ne dispense pas du coût interne, l'adresse et le SIRET réclamés malgré la raison sociale |
+| `TramesElitechTest` | Les trames de l'application Elitech, CRC compris ; un EMG-40V Pro lu en entier ; un code d'anomalie qui n'est pas une mesure ; une trame recollée et une trame au contrôle faux écartée |
+| `TramesTestoTest` | Les messages SACP de testo Smart ; une notification de sonde et une de manifold ; un message recollé ; l'abonnement par propriété quand rien n'arrive |
+| `IdentificationTest` | Un EMG-40V Pro reconnu à son code constructeur, une sonde testo à son nom, un écouteur qui n'est pas un instrument |
+| `AffectationTest` | Un manifold seul remplit ses postes, un rôle l'emporte, deux manos font BP et HP, un instrument muet ne remplit rien |
+| `CalculFrigoTest` | Rosée pour la surchauffe et bulle pour le sous-refroidissement sur un R-448A, rien d'extrapolé, la plage visée |
+| `EssaisTest` | Une baisse due au refroidissement qui n'est pas une fuite, une vraie perte, le temps restant d'un tirage, une remontée humide contre une fuite |
+| `InstrumentsConnusTest` | Un nom qui survit au redémarrage, deux pinces identiques nommées et colorées différemment, un registre illisible |
 | `MigrationTest` | Une base d'une version antérieure se migre sans perdre ses tournées, index reposés, zone arrivée vide sur tout un parc déjà saisi, catalogue d'accessoires posé sans un prix ni une référence ni un fournisseur, rejouable sans effacer un prix déjà saisi, et sans toucher un article saisi à la main, détecteur de fuite arrivé absent sur tout un parc, factures d'avant restées factures et index du lien d'origine posé, chiffrage TTC arrivé sans rien changer |
 
 Les dépôts et les ViewModels s'exercent sur des faux DAO — `FauxInterventionDao`,
@@ -1897,6 +1998,27 @@ Les photos entrent par l'appareil photo, via un `FileProvider` qui lui ouvre le
 dossier `files/photos/` et rien d'autre, ou par le sélecteur d'images du système.
 Aucune permission dans les deux cas : ni caméra — l'application ne photographie
 pas elle-même, elle délègue —, ni stockage.
+
+## Plantages
+
+L'application s'installe hors du Play Store, qui ne remonte donc aucun rapport :
+une fermeture brutale ne laissait rien à lire. `RapportPlantage` écrit la trace
+dans `files/` juste avant qu'Android ferme l'application, et `MainActivity` la
+montre au lancement suivant — **avant d'ouvrir la base**, au cas où ce serait
+elle la cause —, avec un bouton pour l'envoyer. Rien ne sort du téléphone sans
+ce geste.
+
+## Le Bluetooth, et ses permissions
+
+Les instruments demandent, avec les notifications, les seules permissions de
+l'application qui se **demandent** à l'utilisateur : `BLUETOOTH_SCAN` et `BLUETOOTH_CONNECT` depuis
+Android 12, la position avant — le système l'exige alors pour toute recherche
+Bluetooth, et `maxSdkVersion="30"` la limite à ces versions. `neverForLocation`
+déclare que la recherche ne sert pas à localiser le téléphone. Elles sont
+demandées à l'entrée de l'écran des instruments, et nulle part ailleurs : le
+reste de l'application n'en a pas besoin, et un refus ne retire rien d'autre.
+`bluetooth_le` est déclaré **non requis** : un téléphone sans lui garde tout le
+reste.
 
 ## Le réseau, et le relais
 
@@ -2804,6 +2926,14 @@ dans le journal du build, où elle doit rester identique d'une build à l'autre.
 Dans l'ordre souhaité par l'utilisateur, « ce qui s'est vraiment passé sur
 place » venant en tête :
 
+- **Éprouver les instruments sur du vrai matériel.** Les protocoles sont
+  relevés dans les applications des fabricants et les trames vérifiées contre
+  elles, mais aucune sonde n'a encore été branchée : le premier essai dira
+  notamment la graphie des propriétés testo et l'unité de leurs pressions, et
+  validera les familles Elitech marquées expérimentales.
+- **Plages visées réglables** pour la surchauffe et le sous-refroidissement
+  (4–8 K et 3–8 K aujourd'hui) : un détendeur électronique et un capillaire ne
+  visent pas la même chose, et la valeur pourrait venir de la fiche machine.
 - **Optimisation des trajets** depuis la vue semaine. Le calcul d'itinéraire est
   désormais là (`ServiceItineraire`) ; il manque l'ordonnancement d'une journée,
   qui est un problème d'un autre ordre — et la question de ce qu'il coûte en appels
