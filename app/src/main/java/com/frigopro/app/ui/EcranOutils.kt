@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.PublishedWithChanges
 import androidx.compose.material.icons.filled.Sensors
@@ -38,7 +37,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.frigopro.app.ui.composants.Carte
 import com.frigopro.app.ui.composants.BoutonCarre
 import com.frigopro.app.ui.composants.MargeEcran
-import com.frigopro.app.ui.instruments.InstrumentsRoute
 
 /**
  * Les outils de l'Atelier, et ce que chacun répond.
@@ -55,15 +53,6 @@ enum class Outil(
     val sousTitre: String,
     val icone: ImageVector,
 ) {
-    /**
-     * Les instruments Bluetooth : ils ouvrent la liste parce que c'est l'outil
-     * qu'on sort à chaque mise en service, et qu'il porte ses propres écrans.
-     */
-    INSTRUMENTS(
-        "Instruments connectés",
-        "Manifolds, pinces, vacuomètres · test de pression, vide",
-        Icons.Filled.Bluetooth,
-    ),
     REGLETTE(
         "Réglette pression / température",
         "Surchauffe et sous-refroidissement, vingt-trois fluides",
@@ -98,7 +87,7 @@ enum class Outil(
     /**
      * Le seul outil qui **mesure** quelque chose plutôt que de calculer.
      *
-     * Il ferme la marche pour cette raison : les outils de calcul répondent à une
+     * Il ferme la marche pour cette raison : les six autres répondent à une
      * question qu'on se pose de tête, celui-ci demande d'approcher le téléphone
      * d'une bobine. Son sous-titre dit ce qu'il trouve et non ce qu'il est — un
      * « magnétomètre » ne dit rien à personne, « cette bobine est-elle
@@ -142,13 +131,6 @@ fun OutilsRoute(
         return
     }
 
-    // Les instruments ont leurs propres écrans, et leur propre retour : ils ne
-    // tiennent pas dans le cadre d'un outil à une seule page.
-    if (outil == Outil.INSTRUMENTS) {
-        InstrumentsRoute(onFermer = viewModel::onFermer)
-        return
-    }
-
     CadreOutil(outil = outil, onFermer = viewModel::onFermer, modifier = modifier) {
         when (outil) {
             Outil.REGLETTE -> CorpsReglette(
@@ -161,7 +143,6 @@ fun OutilsRoute(
                 onVerifier = viewModel::onVerifierFluide,
             )
 
-            Outil.INSTRUMENTS -> Unit
             Outil.CONVERTISSEUR -> OutilConvertisseur()
             Outil.BILAN -> OutilBilanPuissance()
             Outil.FGAS -> OutilControleEtancheite()

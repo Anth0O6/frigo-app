@@ -68,7 +68,8 @@ fun couleurSonde(indice: Int): Color = CouleursSondes[Math.floorMod(indice, Coul
 @Composable
 internal fun CadreInstruments(
     titre: String,
-    onRetour: () -> Unit,
+    /** `null` à la racine de l'onglet Mesures : il n'y a rien derrière où revenir. */
+    onRetour: (() -> Unit)?,
     modifier: Modifier = Modifier,
     sousTitre: String? = null,
     bas: (@Composable () -> Unit)? = null,
@@ -86,7 +87,9 @@ internal fun CadreInstruments(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BoutonCarre(icone = Icons.AutoMirrored.Filled.ArrowBack, description = "Revenir", onClick = onRetour)
+                if (onRetour != null) {
+                    BoutonCarre(icone = Icons.AutoMirrored.Filled.ArrowBack, description = "Revenir", onClick = onRetour)
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = titre, style = MaterialTheme.typography.titleLarge, maxLines = 1)
                     if (sousTitre != null) {

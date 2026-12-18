@@ -60,7 +60,7 @@ internal fun EcranAccueilInstruments(
     etats: Map<String, EtatInstrument>,
     alerte: String?,
     onAlerte: (() -> Unit)?,
-    onRetour: () -> Unit,
+    onRetour: (() -> Unit)?,
     onDirect: () -> Unit,
     onPression: () -> Unit,
     onVide: () -> Unit,
@@ -70,7 +70,7 @@ internal fun EcranAccueilInstruments(
 ) {
     val connectes = etats.count { it.value.liaison == EtatLiaison.CONNECTE }
     CadreInstruments(
-        titre = "Instruments",
+        titre = "Mesures",
         sousTitre = when {
             instruments.isEmpty() -> "Manifolds, pinces, vacuomètres Elitech et testo"
             else -> "$connectes connecté${if (connectes > 1) "s" else ""} sur ${instruments.size}"

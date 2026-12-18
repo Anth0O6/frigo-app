@@ -39,17 +39,20 @@ private val PERMISSIONS: Array<String> = if (Build.VERSION.SDK_INT >= Build.VERS
 }
 
 /**
- * Les instruments connectés, ouverts depuis l'onglet Outils.
+ * L'onglet Mesures : les instruments connectés et ce qu'on fait avec.
  *
  * Même parti que partout ailleurs : un écran **remplace** l'autre, un
- * `BackHandler` remonte d'un cran, et l'accueil rend la main à l'onglet. Les
+ * `BackHandler` remonte d'un cran. La vue ouverte est tenue par la coquille,
+ * comme celles des autres onglets : elle survit à un détour par une
+ * intervention, et toucher l'onglet déjà ouvert ramène à son accueil. Les
  * permissions sont demandées à l'entrée, une fois — on ne peut rien faire
  * d'utile ici sans elles, et les demander plus tard, au milieu d'un geste,
  * casserait ce geste.
  */
 @Composable
 fun InstrumentsRoute(
-    onFermer: () -> Unit,
+    vue: VueInstruments,
+    onVue: (VueInstruments) -> Unit,
     viewModel: InstrumentsViewModel = viewModel(factory = InstrumentsViewModel.Factory),
 ) {
     val contexte = LocalContext.current
@@ -64,7 +67,6 @@ fun InstrumentsRoute(
     val destinations by viewModel.destinations.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
 
-    var vue by rememberSaveable { mutableStateOf(VueInstruments.ACCUEIL) }
     var ficheAdresse by rememberSaveable { mutableStateOf<String?>(null) }
     var joindre by remember { mutableStateOf<(() -> String?)?>(null) }
     var enregistrer by remember { mutableStateOf(false) }
@@ -89,7 +91,7 @@ fun InstrumentsRoute(
     }
 
     BackHandler(enabled = vue != VueInstruments.ACCUEIL) {
-        vue = if (vue == VueInstruments.SOURCES) VueInstruments.DIRECT else VueInstruments.ACCUEIL
+        onVue(if (vue == VueInstruments.SOURCES) VueInstruments.DIRECT else VueInstruments.ACCUEIL)
     }
 
     val alerte: Pair<String, (() -> Unit)?>? = when {
@@ -107,12 +109,12 @@ fun InstrumentsRoute(
             etats = etats,
             alerte = alerte?.first,
             onAlerte = alerte?.second,
-            onRetour = onFermer,
-            onDirect = { vue = VueInstruments.DIRECT },
-            onPression = { vue = VueInstruments.PRESSION },
-            onVide = { vue = VueInstruments.VIDE },
-            onAjouter = { vue = VueInstruments.RECHERCHE },
-            onOuvrir = { ficheAdresse = it.adresse; vue = VueInstruments.FICHE },
+            onRetour = null,
+            onDirect = { onVue(VueInstruments.DIRECT) },
+            onPression = { onVue(VueInstruments.PRESSION) },
+            onVide = { onVue(VueInstruments.VIDE) },
+            onAjouter = { onVue(VueInstruments.RECHERCHE) },
+            onOuvrir = { ficheAdresse = it.adresse; onVue(VueInstruments.FICHE) },
             onConnecter = viewModel::connecterTous,
         )
 
@@ -130,9 +132,9 @@ fun InstrumentsRoute(
                 onChercher = viewModel::chercher,
                 onAjouter = { d, nom, role, couleur ->
                     viewModel.ajouter(d, nom, role, couleur)
-                    vue = VueInstruments.ACCUEIL
+                    onVue(VueInstruments.ACCUEIL)
                 },
-                onRetour = { vue = VueInstruments.ACCUEIL },
+                onRetour = { onVue(VueInstruments.ACCUEIL) },
             )
         }
 
@@ -140,14 +142,14 @@ fun InstrumentsRoute(
             val instrument = instruments.firstOrNull { it.adresse == ficheAdresse }
             if (instrument == null) {
                 // Oublié depuis : la fiche se referme d'elle-même.
-                LaunchedEffect(Unit) { vue = VueInstruments.ACCUEIL }
+                LaunchedEffect(Unit) { onVue(VueInstruments.ACCUEIL) }
             } else {
                 EcranFicheInstrument(
                     instrument = instrument,
                     etat = etats[instrument.adresse],
                     onModifier = viewModel::modifier,
                     onOublier = { viewModel.oublier(instrument.adresse) },
-                    onRetour = { vue = VueInstruments.ACCUEIL },
+                    onRetour = { onVue(VueInstruments.ACCUEIL) },
                 )
             }
         }
@@ -157,9 +159,9 @@ fun InstrumentsRoute(
             instruments = instruments,
             onFluide = viewModel::choisirFluide,
             onMode = viewModel::choisirMode,
-            onSources = { vue = VueInstruments.SOURCES },
+            onSources = { onVue(VueInstruments.SOURCES) },
             onEnregistrer = { enregistrer = true },
-            onRetour = { vue = VueInstruments.ACCUEIL },
+            onRetour = { onVue(VueInstruments.ACCUEIL) },
         )
 
         VueInstruments.SOURCES -> EcranSources(
@@ -167,7 +169,7 @@ fun InstrumentsRoute(
             instruments = instruments,
             candidates = viewModel::candidates,
             onChoisir = viewModel::choisirSource,
-            onRetour = { vue = VueInstruments.DIRECT },
+            onRetour = { onVue(VueInstruments.DIRECT) },
         )
 
         VueInstruments.PRESSION -> {
@@ -189,7 +191,7 @@ fun InstrumentsRoute(
                         viewModel.pdfPression()?.let { contexte.envoyerDocument(it, "Test de pression", viewModel.resumePression().orEmpty()) }
                     }
                 },
-                onRetour = { vue = VueInstruments.ACCUEIL },
+                onRetour = { onVue(VueInstruments.ACCUEIL) },
             )
         }
 
@@ -209,7 +211,7 @@ fun InstrumentsRoute(
                         viewModel.pdfVide()?.let { contexte.envoyerDocument(it, "Tirage au vide", viewModel.resumeVide().orEmpty()) }
                     }
                 },
-                onRetour = { vue = VueInstruments.ACCUEIL },
+                onRetour = { onVue(VueInstruments.ACCUEIL) },
             )
         }
     }

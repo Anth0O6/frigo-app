@@ -151,7 +151,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │       ├── InstrumentsConnus.kt  # le registre, nommé par le technicien
 │       │   │       └── GestionnaireInstruments.kt  # le seul à connaître android.bluetooth
 │       │   └── ui/                 # écrans, ViewModels et thème
-│       │       ├── FrigoProApp.kt      # coquille : les cinq onglets et la roue des Réglages
+│       │       ├── FrigoProApp.kt      # coquille : les six onglets et la roue des Réglages
 │       │       ├── EcranDemarrage.kt  # logo, anneau et nom, le temps que ce soit prêt
 │       │       ├── Dates.kt            # formats et conversions de dates
 │       │       ├── ActionsExternes.kt  # appel et itinéraire (intentions Android)
@@ -676,8 +676,8 @@ Découpage en trois couches, sens de dépendance `ui → data` uniquement :
   facture** en sous-traitance, parce que c'est à lui qu'on en parle. Le parc
   garde son pliage sur la carte du carnet, et se montre toujours déplié sur la
   page, où il est ce qu'on est venu voir.
-- **`ui`** — `FrigoProApp` est la coquille : cinq onglets, **`Aujourd'hui`,
-  `Planning`, `Clients`, `Factures` et `Atelier`**, et les **Réglages en plein
+- **`ui`** — `FrigoProApp` est la coquille : six onglets, **`Aujourd'hui`,
+  `Planning`, `Clients`, `Factures`, `Atelier` et `Mesures`**, et les **Réglages en plein
   écran derrière une roue crantée**, qui masquent la barre du bas. C'est l'état
   issu de la réorganisation, et il prime sur l'historique qui suit, conservé
   parce qu'il dit pourquoi :
@@ -695,6 +695,16 @@ Découpage en trois couches, sens de dépendance `ui → data` uniquement :
   - **Atelier** (`AtelierRoute`, `VueAtelier`) réunit `Magasin | Fournisseurs |
     Outils` ; l'outil ouvert est tenu par `OutilsViewModel`.
   - **Factures** s'ouvre sur `Factures | Devis`, la vue tenue par la coquille.
+  - **Mesures** porte les instruments connectés (`InstrumentsRoute`,
+    `VueInstruments`, la vue tenue par la coquille). Il a d'abord vécu comme un
+    outil de l'Atelier, à trois touchers de la barre — trop loin pour ce qu'on
+    ouvre à chaque mise en service, manomètres en main, et c'est l'utilisateur
+    qui l'a demandé en onglet. C'est le **sixième**, et l'historique qui suit dit
+    ce qu'avait coûté le précédent : des libellés abrégés. Ce coût-là n'est pas
+    repayé : les libellés passent en **Barlow condensé** à la même taille, et
+    « Aujourd'hui », le plus long, tient en 51 points là où six onglets sur un
+    écran de 320 en laissent 53 — mesuré sur la police embarquée, pas estimé.
+    Rien n'est abrégé, et un septième demanderait de reprendre cette décision.
   - La feuille de saisie d'une intervention est posée **une seule fois, par la
     coquille**. Le retour système à la racine d'un onglet ramène à
     Aujourd'hui ; Réglages ouverts, il referme la page puis les Réglages.
@@ -1419,10 +1429,9 @@ exécutées en émulation) ; le détail octet par octet est dans le document
   terminent en un **résumé ajouté aux notes** d'une intervention du jour, ou en
   un PDF partagé (`PdfEssai`). Les connexions ne sont pas coupées en quittant
   l'écran tant qu'un essai tourne.
-- Les instruments s'ouvrent depuis les **Outils** de l'Atelier, en tête de
-  liste, plutôt que depuis un onglet de plus : c'est un outil de métier qu'on
-  sort à la mise en service, pas une donnée qu'on tient. `InstrumentsRoute`
-  tient ses propres vues avec le même parti — un écran en
+- Les instruments ont leur **onglet**, Mesures (voir la coquille) : ils ont
+  commencé dans les Outils de l'Atelier, trop loin pour un geste de chaque mise
+  en service. `InstrumentsRoute` tient ses propres vues avec le même parti — un écran en
   remplace un autre, un `BackHandler` remonte d'un cran.
 
 ### Deux choix faits pour une synchronisation future

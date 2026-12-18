@@ -14,10 +14,12 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.RequestQuote
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,14 +29,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.frigopro.app.ui.instruments.InstrumentsRoute
+import com.frigopro.app.ui.instruments.VueInstruments
+import com.frigopro.app.ui.theme.BarlowCondense
 
 /**
- * Les cinq onglets de l'application.
+ * Les six onglets de l'application.
  *
  * L'ordre est celui des questions qu'on se pose : **Aujourd'hui** d'abord —
  * « et maintenant ? » —, le **Planning** ensuite — « et la semaine ? », « et ce
- * que le contrat me doit ? » —, puis pour qui je travaille, ce que je réclame, et
- * avec quoi je travaille.
+ * que le contrat me doit ? » —, puis pour qui je travaille, ce que je réclame,
+ * avec quoi je travaille — et enfin ce que mesurent mes instruments, l'onglet
+ * qu'on ouvre la main sur les manomètres.
  *
  * La barre a été refaite après un audit, et trois défauts l'avaient décidé. La
  * Tournée portait **quatre pastilles** — Maintenant, Jour, Semaine, Préventif —
@@ -56,13 +62,14 @@ enum class Onglet(val libelle: String, val icone: ImageVector) {
     CLIENTS("Clients", Icons.Filled.Contacts),
     FACTURES("Factures", Icons.Filled.RequestQuote),
     ATELIER("Atelier", Icons.Filled.Build),
+    MESURES("Mesures", Icons.Filled.Speed),
 }
 
 /**
  * Coquille de l'application : l'onglet affiché, la barre qui en change, les
  * Réglages par-dessus, et la feuille de saisie d'une intervention.
  *
- * Pas de graphe de navigation. Avec cinq onglets sans lien hiérarchique, une
+ * Pas de graphe de navigation. Avec six onglets sans lien hiérarchique, une
  * variable d'état suffit, et `rememberSaveable` la fait survivre à une rotation
  * comme à la mise en arrière-plan. Chaque onglet n'a **qu'une profondeur** — un
  * objet ouvert remplace sa liste —, et les Réglages en plein écran n'en ajoutent
@@ -96,6 +103,7 @@ fun FrigoProApp(modifier: Modifier = Modifier) {
     var gammesOuvertes by rememberSaveable { mutableStateOf(false) }
     var facturation by rememberSaveable { mutableStateOf(VueFacturation.FACTURES) }
     var atelier by rememberSaveable { mutableStateOf(VueAtelier.MAGASIN) }
+    var mesures by rememberSaveable { mutableStateOf(VueInstruments.ACCUEIL) }
 
     // Les Réglages, en plein écran par-dessus l'onglet, et la page ouverte. La
     // page est tenue ici pour la même raison que les vues : « une ligne de
@@ -165,6 +173,8 @@ fun FrigoProApp(modifier: Modifier = Modifier) {
                 materiel.onFermerFournisseur()
                 outils.onFermer()
             }
+
+            Onglet.MESURES -> mesures = VueInstruments.ACCUEIL
         }
     }
 
@@ -292,6 +302,11 @@ fun FrigoProApp(modifier: Modifier = Modifier) {
                         onVue = { atelier = it },
                         onReglage = { page -> ouvrirReglages(page) },
                     )
+
+                    Onglet.MESURES -> InstrumentsRoute(
+                        vue = mesures,
+                        onVue = { mesures = it },
+                    )
                 }
             }
         }
@@ -304,10 +319,19 @@ fun FrigoProApp(modifier: Modifier = Modifier) {
                             if (onglet == cible) revenirAuDebut(cible) else onglet = cible
                         },
                         icon = { Icon(imageVector = cible.icone, contentDescription = null) },
-                        // `maxLines` explicite : la place d'un libellé se compte
-                        // à cinq, et un retour à la ligne décalerait toute la
-                        // barre.
-                        label = { Text(text = cible.libelle, maxLines = 1) },
+                        // Six onglets sur 320 points en laissent 53 à chacun, et
+                        // « Aujourd'hui » en demande 64 dans le style par défaut :
+                        // il serait rogné. En Barlow condensé, à la même taille,
+                        // il en demande 51 — le libellé tient entier, sans
+                        // abréviation. `maxLines` explicite : un retour à la
+                        // ligne décalerait toute la barre.
+                        label = {
+                            Text(
+                                text = cible.libelle,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = BarlowCondense),
+                            )
+                        },
                     )
                 }
             }
