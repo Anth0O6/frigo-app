@@ -310,6 +310,229 @@ class EquipementsViewModelTest {
         assertTrue(daoEquipements.contenu.isEmpty())
     }
 
+    /**
+     * **La copie est ouverte aussitôt**, comme une gamme qu'on vient de créer.
+     *
+     * On duplique pour renseigner ce qui *diffère* — le numéro de série, qui
+     * n'est précisément pas recopié —, et refermer sur le carnet aurait obligé à
+     * retrouver la copie dans une liste de trois cents machines. L'écran reste
+     * sur la machine qu'on vient de faire naître.
+     */
+    @Test
+    fun `dupliquer une machine ouvre la copie et non l'original`() = runTest {
+        val viewModel = creerViewModel()
+        val source = Equipement(
+            id = "eq-1",
+            clientId = "cl-1",
+            nom = "Vitrine 1",
+            marque = "Costan",
+            numeroSerie = "4821007",
+        )
+        daoEquipements.enregistrer(source)
+        viewModel.onOuvrir(source)
+        advanceUntilIdle()
+
+        viewModel.onDupliquerMachine(source)
+        viewModel.onValiderNom("Vitrine 2")
+        advanceUntilIdle()
+
+        assertNull("la boîte est refermée", viewModel.dialogue.value)
+        val ouverte = viewModel.ouverte.value
+        assertEquals("Vitrine 2", ouverte?.nom)
+        assertEquals("Costan", ouverte?.marque)
+        assertEquals("le numéro de série reste à renseigner", "", ouverte?.numeroSerie)
+        assertEquals("l'original est toujours là", 2, daoEquipements.contenu.size)
+    }
+
+    /**
+     * L'appui long ouvre la sélection **avec la machine touchée cochée** : c'est
+     * elle que le doigt désignait. Le bouton visible, lui, l'ouvre vide.
+     */
+    @Test
+    fun `l'appui long ouvre la selection sur la machine touchee`() = runTest {
+        val viewModel = creerViewModel()
+        val vitrine = Equipement(id = "v1", clientId = "cl-1", nom = "Vitrine 1")
+
+        viewModel.onSelectionnerDepuis(vitrine)
+
+        assertEquals(SelectionParc("cl-1", setOf("v1")), viewModel.selection.value)
+
+        viewModel.onSelectionner("cl-1")
+
+        assertEquals(SelectionParc("cl-1"), viewModel.selection.value)
+    }
+
+    /**
+     * La sélection ne sort pas du parc d'un client : une zone est un endroit d'un
+     * site, et ranger d'un geste des machines de deux sites rangerait celles qu'on
+     * ne voit plus. « Tout cocher » écarte donc les machines d'ailleurs, et une
+     * case touchée chez un autre client ne coche rien.
+     */
+    @Test
+    fun `la selection reste dans le parc d'un seul client`() = runTest {
+        val viewModel = creerViewModel()
+        val ici = (1..3).map { Equipement(id = "v$it", clientId = "cl-1", nom = "Vitrine $it") }
+        val ailleurs = Equipement(id = "x1", clientId = "cl-2", nom = "Vitrine 1")
+
+        viewModel.onSelectionner("cl-1")
+        viewModel.onBasculerSelection(ailleurs)
+        assertEquals(emptySet<String>(), viewModel.selection.value?.ids)
+
+        viewModel.onSelectionnerTout(ici + ailleurs)
+        assertEquals(setOf("v1", "v2", "v3"), viewModel.selection.value?.ids)
+
+        viewModel.onBasculerSelection(ici[1])
+        assertEquals(setOf("v1", "v3"), viewModel.selection.value?.ids)
+
+        viewModel.onDeselectionner(listOf(ici[0]))
+        assertEquals(setOf("v3"), viewModel.selection.value?.ids)
+    }
+
+    /**
+     * Donner une zone range les seules machines cochées, nettoie la saisie, et
+     * referme le mode : la sélection a servi, et la garder ouverte inviterait à
+     * lui appliquer par mégarde le geste suivant.
+     */
+    @Test
+    fun `donner une zone range la selection et referme le mode`() = runTest {
+        val viewModel = creerViewModel()
+        (1..3).forEach { rang ->
+            daoEquipements.enregistrer(Equipement(id = "v$rang", clientId = "cl-1", nom = "Vitrine $rang"))
+        }
+        viewModel.onSelectionner("cl-1")
+        viewModel.onBasculerSelection(daoEquipements.contenu.single { it.id == "v1" })
+        viewModel.onBasculerSelection(daoEquipements.contenu.single { it.id == "v2" })
+
+        viewModel.onDonnerZone("  Linéaire frais ")
+        advanceUntilIdle()
+
+        val zones = daoEquipements.contenu.associate { it.id to it.zone }
+        assertEquals("Linéaire frais", zones["v1"])
+        assertEquals("Linéaire frais", zones["v2"])
+        assertEquals("", zones["v3"])
+        assertNull("le mode sélection est refermé", viewModel.selection.value)
+    }
+
+    /** Rien de coché, rien à ranger : aucune écriture, et le mode reste ouvert. */
+    @Test
+    fun `une selection vide ne range rien et reste ouverte`() = runTest {
+        val viewModel = creerViewModel()
+        daoEquipements.enregistrer(Equipement(id = "v1", clientId = "cl-1", nom = "Vitrine 1", zone = "Toiture"))
+        viewModel.onSelectionner("cl-1")
+
+        viewModel.onDonnerZone("")
+        advanceUntilIdle()
+
+        assertEquals("Toiture", daoEquipements.contenu.single().zone)
+        assertEquals(SelectionParc("cl-1"), viewModel.selection.value)
+    }
+
+    /**
+     * Une unité se referme **sur son groupe** : on l'ouvre depuis la fiche du
+     * groupe pour photographier « Salon » puis « Chambre », et revenir au carnet
+     * entre les deux obligeait à retrouver le groupe dans tout le parc. Le groupe,
+     * lui, se referme sur le carnet.
+     */
+    @Test
+    fun `le retour d'une unite rouvre son groupe, celui du groupe le carnet`() = runTest {
+        val viewModel = creerViewModel()
+        val groupe = Equipement(id = "g-1", clientId = "cl-1", nom = "Groupe Daikin")
+        val unite = Equipement(id = "u-1", clientId = "cl-1", parentId = "g-1", nom = "Salon")
+        daoEquipements.enregistrer(groupe)
+        daoEquipements.enregistrer(unite)
+        viewModel.onOuvrir(groupe)
+        viewModel.onOuvrir(unite)
+        advanceUntilIdle()
+
+        viewModel.onFermer()
+        advanceUntilIdle()
+        assertEquals("g-1", viewModel.ouverte.value?.id)
+
+        viewModel.onFermer()
+        advanceUntilIdle()
+        assertNull("le groupe revient au carnet", viewModel.ouverte.value)
+    }
+
+    /**
+     * Le pas de retour vient de l'unité et non du chemin : une unité ouverte sans
+     * être passé par son groupe se referme quand même sur lui.
+     */
+    @Test
+    fun `une unite ouverte directement se referme aussi sur son groupe`() = runTest {
+        val viewModel = creerViewModel()
+        daoEquipements.enregistrer(Equipement(id = "g-1", clientId = "cl-1", nom = "Groupe Daikin"))
+        val unite = Equipement(id = "u-1", clientId = "cl-1", parentId = "g-1", nom = "Salon")
+        daoEquipements.enregistrer(unite)
+        viewModel.onOuvrir(unite)
+        advanceUntilIdle()
+
+        viewModel.onFermer()
+        advanceUntilIdle()
+
+        assertEquals("g-1", viewModel.ouverte.value?.id)
+    }
+
+    /** Une unité supprimée referme sur son groupe, comme un retour. */
+    @Test
+    fun `supprimer l'unite ouverte ramene a son groupe`() = runTest {
+        val viewModel = creerViewModel()
+        val groupe = Equipement(id = "g-1", clientId = "cl-1", nom = "Groupe Daikin")
+        val unite = Equipement(id = "u-1", clientId = "cl-1", parentId = "g-1", nom = "Salon")
+        daoEquipements.enregistrer(groupe)
+        daoEquipements.enregistrer(unite)
+        viewModel.onOuvrir(groupe)
+        viewModel.onOuvrir(unite)
+        advanceUntilIdle()
+
+        viewModel.onSupprimerMachine(unite)
+        viewModel.onConfirmerSuppression()
+        advanceUntilIdle()
+
+        assertEquals("g-1", viewModel.ouverte.value?.id)
+        assertEquals(listOf("g-1"), daoEquipements.contenu.map { it.id })
+    }
+
+    /**
+     * **Une machine créée s'ouvre**, comme une copie : on la crée pour lui donner
+     * sa plaque et ses photos, et la laisser dans un parc de trois cents lignes
+     * obligeait à la chercher.
+     */
+    @Test
+    fun `une machine creee depuis le carnet s'ouvre aussitot`() = runTest {
+        val viewModel = creerViewModel()
+
+        viewModel.onAjouterMachine("cl-1")
+        viewModel.onValiderNom("Vitrine salle 2")
+        advanceUntilIdle()
+
+        assertEquals("Vitrine salle 2", viewModel.ouverte.value?.nom)
+
+        viewModel.onFermer()
+        advanceUntilIdle()
+        assertNull("une machine créée se referme sur le carnet", viewModel.ouverte.value)
+    }
+
+    /**
+     * Une unité, elle, laisse ouverte la fiche du groupe d'où on l'a créée : elle
+     * y paraît dans la liste des unités, et un bi-split se pose en deux saisies
+     * coup sur coup.
+     */
+    @Test
+    fun `une unite creee laisse ouverte la fiche du groupe`() = runTest {
+        val viewModel = creerViewModel()
+        val groupe = Equipement(id = "g-1", clientId = "cl-1", nom = "Groupe Daikin")
+        daoEquipements.enregistrer(groupe)
+        viewModel.onOuvrir(groupe)
+        advanceUntilIdle()
+
+        viewModel.onAjouterUnite(groupe)
+        viewModel.onValiderNom("Salon")
+        advanceUntilIdle()
+
+        assertEquals("g-1", viewModel.ouverte.value?.id)
+        assertEquals(listOf("Salon"), viewModel.unitesOuvertes.value.map { it.nom })
+    }
+
     private fun intervention(machine: Equipement): Intervention = Intervention(
         id = "id-1",
         date = LocalDate.of(2026, 3, 9),

@@ -8,16 +8,20 @@ import java.time.LocalDate
 import java.util.UUID
 import kotlin.math.roundToLong
 
-/** Où en est un devis. */
+/**
+ * Où en est un devis.
+ *
+ * Aucun statut ne fige le devis, et c'est délibéré : une pastille se touche d'un
+ * doigt, et « Accepté » posé par erreur doit pouvoir se reprendre. Ce qui fige un
+ * devis, c'est la **facture** qui en sort — voir [DevisRepository.estFige]. Un
+ * `figé` porté par le statut a longtemps existé ici sans que rien ne le lise, ce
+ * qui revenait à annoncer une règle que personne n'appliquait.
+ */
 enum class StatutDevis(val libelle: String) {
     BROUILLON("Brouillon"),
     ENVOYE("Envoyé"),
     ACCEPTE("Accepté"),
     REFUSE("Refusé"),
-    ;
-
-    /** Un devis accepté ou refusé ne se modifie plus : il fait foi. */
-    val figé: Boolean get() = this == ACCEPTE || this == REFUSE
 }
 
 /**
@@ -92,10 +96,10 @@ data class Devis(
 data class LigneDevis(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val devisId: String,
-    val designation: String,
-    val quantite: Double = 1.0,
-    val unite: String = "",
-    val prixUnitaire: Double = 0.0,
+    override val designation: String,
+    override val quantite: Double = 1.0,
+    override val unite: String = "",
+    override val prixUnitaire: Double = 0.0,
     /**
      * La ligne est **offerte** : elle ne compte pas dans le total.
      *
@@ -105,7 +109,7 @@ data class LigneDevis(
      * a donné. Supprimer la ligne aurait été plus simple et aurait effacé
      * l'argument de vente.
      */
-    val offerte: Boolean = false,
+    override val offerte: Boolean = false,
     /**
      * La ligne a été **produite par le déplacement** et non saisie.
      *
@@ -116,15 +120,25 @@ data class LigneDevis(
      * jour où quelqu'un en ajoute une à la main.
      */
     val deplacement: Boolean = false,
+    /**
+     * Ce que la ligne a **coûté**, à l'unité, au jour du chiffrage.
+     *
+     * Zéro veut dire « pas de matériel » ou « coût inconnu », et non « gratuit » :
+     * la marge se déclare alors non chiffrable plutôt que d'annoncer un bénéfice
+     * égal à la recette — même règle que le coût horaire interne et que le GWP
+     * d'un fluide hors catalogue.
+     *
+     * Il est **recopié** depuis la fiche article et jamais relu dans le magasin
+     * au moment d'afficher : un devis de mars a été chiffré sur les prix de mars,
+     * et sur un split dont le tarif fournisseur a bougé de 15 % en un an, relire
+     * le prix du jour donnerait une marge que personne n'a jamais faite. Même
+     * raison que `PiecePosee.prixAchat` et que le taux de TVA d'une facture.
+     *
+     * Il ne sort **jamais** sur le document du client, et un test le vérifie.
+     */
+    val prixAchat: Double = 0.0,
     val rang: Int = 0,
-) {
-
-    /** Montant hors taxes de la ligne — nul si elle est offerte. */
-    val montant: Double get() = if (offerte) 0.0 else quantite * prixUnitaire
-
-    /** Ce que la ligne aurait coûté : c'est ce qui se barre sur le document. */
-    val montantAvantGeste: Double get() = quantite * prixUnitaire
-}
+) : LigneChiffree
 
 /**
  * Un devis et ses lignes, tels que l'écran les manipule.
@@ -141,20 +155,21 @@ data class DevisComplet(
     val lignes: List<LigneDevis> = emptyList(),
 ) {
 
-    /** Total hors taxes. */
-    val totalHt: Double get() = lignes.sumOf { it.montant.auCentime() }
+    private val totaux = TotauxDocument(
+        lignes = lignes,
+        tauxTva = devis.tauxTva,
+        assujettiTva = devis.assujettiTva,
+        tvaOfferte = devis.tvaOfferte,
+    )
 
-    /**
-     * La TVA due, avant tout geste commercial.
-     *
-     * Nulle en franchise en base : il n'y a alors pas de TVA à afficher, et le
-     * document porte la mention de l'article 293 B du CGI à la place.
-     */
-    val tvaDue: Double
-        get() = if (!devis.assujettiTva) 0.0 else (totalHt * devis.tauxTva / 100.0).auCentime()
+    /** Total hors taxes. */
+    val totalHt: Double get() = totaux.totalHt
+
+    /** La TVA due, avant tout geste commercial. */
+    val tvaDue: Double get() = totaux.tvaDue
 
     /** La remise quand la TVA est offerte : son montant exact, pas un autre. */
-    val remiseTva: Double get() = if (devis.tvaOfferte) tvaDue else 0.0
+    val remiseTva: Double get() = totaux.remiseTva
 
     /**
      * Ce qui a été donné : les lignes offertes, et la TVA si elle l'est.
@@ -162,12 +177,43 @@ data class DevisComplet(
      * Affiché au technicien et non au client : c'est le chiffre qui dit ce que le
      * geste commercial a coûté, et il se regarde avant d'envoyer, pas après.
      */
-    val gestesCommerciaux: Double
-        get() = (lignes.filter { it.offerte }.sumOf { it.montantAvantGeste.auCentime() } + remiseTva)
-            .auCentime()
+    val gestesCommerciaux: Double get() = totaux.gestesCommerciaux
 
     /** Total toutes taxes comprises. */
-    val totalTtc: Double get() = (totalHt + tvaDue - remiseTva).auCentime()
+    val totalTtc: Double get() = totaux.totalTtc
+
+    /**
+     * Ce que le devis **rapporte sur le matériel**, et rien d'autre.
+     *
+     * Ce n'est pas la rentabilité du chantier, et le nom le dit : la main-d'œuvre
+     * n'y entre pas — elle n'a pas de prix d'achat, elle a un coût horaire
+     * interne, qui est une autre grandeur et qui vit dans les Réglages. Confondre
+     * les deux donnerait un chiffre flatteur et faux. Ce que
+     * `RentabiliteIntervention` calcule après coup reste la seule réponse
+     * complète ; celui-ci répond à la question qu'on se pose **pendant** qu'on
+     * chiffre : « est-ce que je me sers correctement sur ce matériel ? »
+     *
+     * Seules les lignes qui portent un prix d'achat comptent, et les lignes
+     * **offertes** en sont écartées : une ligne donnée ne rapporte rien, et son
+     * coût est déjà dans les gestes commerciaux. Le calcul se tait — `null` —
+     * quand aucune ligne n'a de coût connu, plutôt que d'annoncer une marge de
+     * 100 % sur un devis de pure main-d'œuvre.
+     *
+     * Rien n'est stocké : la marge découle des lignes, et un montant en base
+     * aurait cessé d'être juste à la première ligne retouchée. Même règle que les
+     * totaux au-dessus.
+     */
+    val margeMateriel: Marge?
+        get() {
+            val chiffrees = lignes.filter { !it.offerte && it.prixAchat > 0.0 }
+            if (chiffrees.isEmpty()) return null
+            return Marge(
+                prixAchat = chiffrees.sumOf { (it.quantite * it.prixAchat).auCentime() }
+                    .auCentime(),
+                prixVente = chiffrees.sumOf { (it.quantite * it.prixUnitaire).auCentime() }
+                    .auCentime(),
+            )
+        }
 }
 
 /**
@@ -202,3 +248,77 @@ data class DevisChiffre(val devis: Devis, val totalHt: Double) {
 
 /** Arrondit au centime, la seule précision qui ait un sens sur une facture. */
 fun Double.auCentime(): Double = (this * 100).roundToLong() / 100.0
+
+/**
+ * Ce qu'une ligne apporte à un total, qu'elle soit de devis ou de facture.
+ *
+ * Le contrat existe pour que [TotauxDocument] n'ait pas à savoir lequel des deux
+ * documents il additionne. Les deux tables restent distinctes — elles ne vivent
+ * pas la même vie, voir [LigneFacture] — mais l'**arithmétique**, elle, doit être
+ * la même : c'est le seul moyen qu'un devis transformé en facture retombe au
+ * centime sur le montant que le client avait accepté.
+ */
+interface LigneChiffree {
+
+    val designation: String
+
+    val quantite: Double
+
+    val unite: String
+
+    val prixUnitaire: Double
+
+    val offerte: Boolean
+
+    /** Montant hors taxes de la ligne — nul si elle est offerte. */
+    val montant: Double get() = if (offerte) 0.0 else quantite * prixUnitaire
+
+    /** Ce que la ligne aurait coûté : c'est ce qui se barre sur le document. */
+    val montantAvantGeste: Double get() = quantite * prixUnitaire
+}
+
+/**
+ * Les totaux d'un document chiffré, devis comme facture.
+ *
+ * Ils se calculent plutôt que de se stocker : ils découlent des lignes, et une
+ * valeur en base finirait par les contredire après une modification.
+ *
+ * Ils sont **arrondis au centime ligne à ligne puis sommés**, dans cet ordre, et
+ * c'est le point le plus subtil de tout le chiffrage : sommer des montants non
+ * arrondis puis arrondir le total donne un résultat qui ne retombe pas sur
+ * l'addition que le client refait à la main. C'est le genre d'écart d'un centime
+ * qui fait rappeler — et, sur une facture, qui fait retenir le paiement.
+ *
+ * Une seule implémentation pour les deux documents, et c'est délibéré : deux
+ * copies de cette règle auraient fini par diverger d'un centime sur l'un des
+ * deux, sans que personne ne sache lequel avait raison.
+ */
+class TotauxDocument(
+    private val lignes: List<LigneChiffree>,
+    private val tauxTva: Double,
+    private val assujettiTva: Boolean,
+    private val tvaOfferte: Boolean,
+) {
+
+    val totalHt: Double get() = lignes.sumOf { it.montant.auCentime() }
+
+    /**
+     * La TVA due, avant tout geste commercial.
+     *
+     * Nulle en franchise en base : il n'y a alors pas de TVA à afficher, et le
+     * document porte la mention de l'article 293 B du CGI à la place.
+     */
+    val tvaDue: Double
+        get() = if (!assujettiTva) 0.0 else (totalHt * tauxTva / 100.0).auCentime()
+
+    /** La remise quand la TVA est offerte : son montant exact, pas un autre. */
+    val remiseTva: Double get() = if (tvaOfferte) tvaDue else 0.0
+
+    /** Ce qui a été donné : les lignes offertes, et la TVA si elle l'est. */
+    val gestesCommerciaux: Double
+        get() = (lignes.filter { it.offerte }.sumOf { it.montantAvantGeste.auCentime() } + remiseTva)
+            .auCentime()
+
+    /** Total toutes taxes comprises. */
+    val totalTtc: Double get() = (totalHt + tvaDue - remiseTva).auCentime()
+}

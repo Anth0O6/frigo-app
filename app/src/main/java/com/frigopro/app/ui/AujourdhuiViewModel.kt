@@ -8,23 +8,15 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.frigopro.app.FrigoProApplication
 import com.frigopro.app.data.Client
 import com.frigopro.app.data.ClientRepository
-import com.frigopro.app.data.DevisChiffre
-import com.frigopro.app.data.DevisRepository
 import com.frigopro.app.data.Equipement
 import com.frigopro.app.data.EquipementRepository
 import com.frigopro.app.data.EtatEtancheite
-import com.frigopro.app.data.Intervention
-import com.frigopro.app.data.InterventionRepository
 import com.frigopro.app.data.Parametres
 import com.frigopro.app.data.ParametresRepository
-import com.frigopro.app.data.StatutDevis
 import com.frigopro.app.data.StatutIntervention
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 
@@ -47,46 +39,140 @@ data class EcheanceFgas(
 }
 
 /**
- * Tout ce que l'écran d'accueil affiche, réuni.
+ * Un réglage que l'application attend, et ce qu'il empêche tant qu'il manque.
  *
- * Un seul objet plutôt que huit `StateFlow` : l'écran les lirait tous ensemble
- * de toute façon, et un état partiellement recomposé afficherait un instant des
- * chiffres qui ne vont pas avec la liste d'à côté.
+ * Plusieurs valeurs des Réglages arrivent à zéro ou vides sur une installation neuve,
+ * **à dessein** : un tarif horaire inventé partirait chez un vrai client sans que
+ * personne ne l'ait relu, et le projet préfère partout une valeur absente à une
+ * valeur devinée. Mais rien ne le disait. Un devis sortait donc à 0 €, la marge
+ * d'une intervention se déclarait « non chiffrable », et l'écran ne nommait ni la
+ * cause ni l'endroit où la corriger — il fallait avoir lu le code pour savoir
+ * qu'un réglage manquait.
+ *
+ * Cette liste est ce qui manquait, et elle est **dérivée, jamais stockée** : elle
+ * se relit dans les réglages courants à chaque affichage, comme le retard d'une
+ * facture ou une échéance F-Gas, et un booléen « configuration terminée » en base
+ * serait faux le jour où l'on remet un taux à zéro.
+ *
+ * Chacune nomme la conséquence plutôt que le réglage, parce que c'est la
+ * conséquence qui décide si l'on s'en occupe maintenant : « le matériel se
+ * propose au prix coûtant » se juge tout de suite, « coefficientMateriel = 0 »
+ * ne se juge pas du tout. Et chacune porte la page où elle se règle : une alerte
+ * qui ne mène nulle part n'est pas une réponse à « et maintenant ? ».
+ */
+enum class ReglageManquant(
+    val intitule: String,
+    val consequence: String,
+    val page: PageReglages,
+) {
+    ENTREPRISE(
+        intitule = "Nom de l'entreprise",
+        consequence = "Vos devis et factures partent sans raison sociale.",
+        page = PageReglages.ENTREPRISE,
+    ),
+
+    /**
+     * L'adresse et le SIRET sont des **mentions obligatoires** d'une facture, au
+     * même titre que la raison sociale : une facture qui part sans eux est un
+     * manquement dont l'entreprise répond, et rien ne le disait — la page
+     * « Mon entreprise » l'annonçait seulement à qui l'ouvrait.
+     */
+    ADRESSE_ENTREPRISE(
+        intitule = "Adresse de l'entreprise",
+        consequence = "Vos factures partent sans l'adresse du vendeur, une mention obligatoire.",
+        page = PageReglages.ENTREPRISE,
+    ),
+    SIRET(
+        intitule = "SIRET",
+        consequence = "Vos factures partent sans numéro SIRET, une mention obligatoire.",
+        page = PageReglages.ENTREPRISE,
+    ),
+    TAUX_HORAIRE(
+        intitule = "Taux horaire facturé",
+        consequence = "Une ligne de main-d'œuvre se chiffre à 0 €.",
+        page = PageReglages.TARIFS,
+    ),
+    COUT_HORAIRE(
+        intitule = "Coût horaire interne",
+        consequence = "La marge d'une intervention reste incalculable.",
+        page = PageReglages.TARIFS,
+    ),
+    COEFFICIENT_MATERIEL(
+        intitule = "Coefficient matériel",
+        consequence = "Le matériel sans prix de vente se propose au prix coûtant.",
+        page = PageReglages.TARIFS,
+    ),
+    ;
+
+    companion object {
+
+        /**
+         * Ce qui manque, dans l'ordre où cela se règle.
+         *
+         * L'ordre n'est pas celui de l'enum par hasard : l'identité de
+         * l'entreprise d'abord — raison sociale, adresse, SIRET — parce qu'elle
+         * paraît sur tout ce qui sort, les deux taux ensuite parce qu'ils
+         * chiffrent, le coefficient en dernier parce que son absence a un
+         * comportement défendable — proposer au coûtant — là où les autres
+         * produisent un document incomplet ou un calcul muet.
+         *
+         * Le **régime de TVA** n'y est pas, et ce n'est pas un oubli : ses deux
+         * valeurs sont légitimes, si bien que rien en base ne distingue « assujetti
+         * » choisi de « assujetti » jamais regardé, et une colonne pour le dire
+         * aurait demandé une migration. Il est donc mis sous les yeux là où le taux
+         * se saisit, dans un même bloc « TVA » des tarifs.
+         */
+        fun de(parametres: Parametres): List<ReglageManquant> = buildList {
+            if (parametres.entreprise.isBlank()) add(ENTREPRISE)
+            if (parametres.entrepriseAdresse.isBlank()) add(ADRESSE_ENTREPRISE)
+            if (parametres.entrepriseSiret.isBlank()) add(SIRET)
+            if (parametres.tauxHoraire <= 0.0) add(TAUX_HORAIRE)
+            if (parametres.coutHoraireInterne <= 0.0) add(COUT_HORAIRE)
+            if (parametres.coefficientMateriel <= 0.0) add(COEFFICIENT_MATERIEL)
+        }
+    }
+}
+
+/**
+ * Ce que l'accueil ajoute à la journée, réuni.
+ *
+ * La journée elle-même — les interventions de la date affichée — vient de
+ * l'[InterventionsViewModel], qui tient la date : l'accueil et la vue « Jour »
+ * ont été réunis, et deux sources pour les mêmes lignes auraient fini par ne
+ * pas montrer la même chose. Il ne reste ici que ce qui ne dépend d'aucune
+ * date choisie : qui est au volant, les échéances F-Gas et les réglages qui
+ * manquent.
+ *
+ * Un seul objet plutôt que plusieurs `StateFlow` : l'écran les lirait tous
+ * ensemble de toute façon, et un état partiellement recomposé afficherait un
+ * instant une liste qui ne va pas avec celle d'à côté.
+ *
+ * Les **tuiles commerciales** — devis en attente, chiffre du mois — n'y sont
+ * plus. Elles répondaient à « où en est l'entreprise ? », qui n'est pas la
+ * question de l'accueil, et l'onglet Factures porte déjà ses compteurs.
  */
 data class EtatAujourdhui(
     val jour: LocalDate = LocalDate.now(),
     val technicien: String = "",
-    val initiales: String = "",
-    /**
-     * L'intervention mise en avant : celle en cours, ou à défaut la prochaine
-     * qui reste à faire. `null` quand la journée est vide ou déjà finie — et
-     * c'est alors une information en soi, que l'écran dit en clair.
-     */
-    val enAvant: LigneTournee? = null,
-    /** Le reste de la journée, l'intervention mise en avant exclue. */
-    val suite: List<LigneTournee> = emptyList(),
-    val nombreDuJour: Int = 0,
-    val devisEnAttente: Int = 0,
-    /** Le chiffre d'affaires du mois : les devis acceptés, TTC. */
-    val chiffreDuMois: Double = 0.0,
     val echeances: List<EcheanceFgas> = emptyList(),
-) {
-
-    val journeeVide: Boolean get() = nombreDuJour == 0
-}
+    /**
+     * Les réglages qu'il reste à poser. Vide dès qu'ils le sont tous, et le
+     * bandeau disparaît alors de lui-même : une alerte qu'on ne peut pas
+     * faire taire en la réglant est une alerte qu'on cesse de lire.
+     */
+    val reglagesManquants: List<ReglageManquant> = emptyList(),
+)
 
 /**
- * L'écran d'accueil : ce qu'il faut savoir en ouvrant l'application.
+ * Ce qu'« Aujourd'hui » annonce en plus de la journée : voir [EtatAujourdhui].
  *
- * Il ne possède rien en propre — ni date consultée, ni formulaire — et c'est
- * voulu : l'accueil montre *aujourd'hui*, jamais un autre jour. Se déplacer dans
- * le temps est le travail du Planning, et donner deux façons de le faire
- * conduirait à se demander laquelle des deux on regarde.
+ * Il ne possède aucune date consultée : la date affichée est celle de
+ * l'[InterventionsViewModel], que les flèches de l'en-tête déplacent. Ce qu'il
+ * annonce vaut pour aujourd'hui quel que soit le jour regardé — une échéance
+ * F-Gas ne recule pas parce qu'on consulte jeudi prochain.
  */
 class AujourdhuiViewModel(
-    interventionRepository: InterventionRepository,
     clientRepository: ClientRepository,
-    devisRepository: DevisRepository,
     equipementRepository: EquipementRepository,
     parametresRepository: ParametresRepository,
     /**
@@ -97,18 +183,12 @@ class AujourdhuiViewModel(
     private val aujourdhui: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val tournee = flowOf(Unit)
-        .flatMapLatest { interventionRepository.observerJournee(aujourdhui()) }
-
     val etat: StateFlow<EtatAujourdhui> = combine(
-        tournee,
         clientRepository.clients,
-        devisRepository.devisChiffres,
         equipementRepository.equipements,
         parametresRepository.parametres,
-    ) { interventions, carnet, devis, machines, parametres ->
-        assembler(interventions, carnet, devis, machines, parametres, aujourdhui())
+    ) { carnet, machines, parametres ->
+        assembler(carnet, machines, parametres, aujourdhui())
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS),
@@ -133,44 +213,37 @@ class AujourdhuiViewModel(
          * Deux mois, parce qu'un contrôle se case dans une tournée : l'annoncer
          * la semaine où il tombe obligerait à décaler un autre client.
          */
-        private const val HORIZON_ECHEANCES_MOIS = 2L
+        internal const val HORIZON_ECHEANCES_MOIS = 2L
+
+        /**
+         * L'intervention mise en avant : celle en cours, ou à défaut la prochaine
+         * qui reste à faire. `null` quand la journée est vide ou déjà finie — et
+         * c'est alors une information en soi, que l'écran dit en clair.
+         *
+         * Une fonction pure sur la journée plutôt qu'un champ de l'état : la
+         * journée est celle de l'[InterventionsViewModel], et l'écran ne la met
+         * en avant que lorsqu'il montre aujourd'hui.
+         */
+        internal fun enAvantDe(lignes: List<LigneTournee>): LigneTournee? =
+            lignes.firstOrNull { it.intervention.statut == StatutIntervention.EN_COURS }
+                ?: lignes.firstOrNull { !it.intervention.statut.close }
 
         /**
          * Assemble l'état. Séparé du `combine` et sans dépendance Android, pour
          * qu'un test puisse l'exercer directement.
          */
         internal fun assembler(
-            interventions: List<Intervention>,
             carnet: List<Client>,
-            devis: List<DevisChiffre>,
             machines: List<Equipement>,
             parametres: Parametres,
             jour: LocalDate,
         ): EtatAujourdhui {
             val parIdentifiant = carnet.associateBy { it.id }
-            val lignes = interventions.map { intervention ->
-                LigneTournee(intervention, intervention.clientId?.let { parIdentifiant[it] })
-            }
-            val enAvant = lignes.firstOrNull { it.intervention.statut == StatutIntervention.EN_COURS }
-                ?: lignes.firstOrNull { !it.intervention.statut.close }
-            val enAttente = devis.filter { it.enAttente }
-            val debutDuMois = jour.withDayOfMonth(1)
             return EtatAujourdhui(
                 jour = jour,
                 technicien = parametres.technicien,
-                initiales = parametres.initiales,
-                enAvant = enAvant,
-                suite = lignes.filter { it !== enAvant },
-                nombreDuJour = lignes.size,
-                devisEnAttente = enAttente.size,
-                chiffreDuMois = devis
-                    .filter { it.devis.statut == StatutDevis.ACCEPTE }
-                    .filter { chiffre ->
-                        val creeLe = chiffre.devis.creeLe
-                        creeLe != null && !creeLe.isBefore(debutDuMois) && !creeLe.isAfter(jour)
-                    }
-                    .sumOf { it.totalTtc },
                 echeances = echeancesProches(machines, parIdentifiant, jour),
+                reglagesManquants = ReglageManquant.de(parametres),
             )
         }
 
@@ -189,14 +262,9 @@ class AujourdhuiViewModel(
         ): List<EcheanceFgas> {
             val horizon = jour.plusMonths(HORIZON_ECHEANCES_MOIS)
             return machines
-                .map { machine ->
-                    machine to EtatEtancheite.calculer(
-                        fluide = machine.fluide,
-                        chargeKg = machine.chargeKg,
-                        dernierControle = machine.dernierControleLe,
-                        aujourdhui = jour,
-                    )
-                }
+                // Par la machine entière, détecteur compris : la même machine ne
+                // doit pas être due à deux dates selon l'écran qui la montre.
+                .map { machine -> machine to EtatEtancheite.de(machine, jour) }
                 .filter { (_, etat) -> etat.echeance != null && !etat.echeance.isAfter(horizon) }
                 .sortedBy { (_, etat) -> etat.echeance }
                 .take(ECHEANCES_MONTREES)
@@ -214,9 +282,7 @@ class AujourdhuiViewModel(
                 val application = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
                 val conteneur = (application as FrigoProApplication).conteneur
                 AujourdhuiViewModel(
-                    interventionRepository = conteneur.interventions,
                     clientRepository = conteneur.clients,
-                    devisRepository = conteneur.devis,
                     equipementRepository = conteneur.equipements,
                     parametresRepository = conteneur.parametres,
                 )

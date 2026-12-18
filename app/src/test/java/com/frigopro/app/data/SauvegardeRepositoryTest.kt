@@ -3,6 +3,7 @@ package com.frigopro.app.data
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -25,6 +26,9 @@ class SauvegardeRepositoryTest {
     private val daoTechniciens = FauxTechnicienDao(daoInterventions)
     private val daoPrestations = FauxPrestationDao()
     private val daoVerifications = FauxVerificationFluideDao()
+    private val daoFactures = FauxFactureDao()
+    private val daoMateriel = FauxMaterielDao()
+    private val daoMaintenance = FauxMaintenanceDao()
     private val repository =
         SauvegardeRepository(
             daoInterventions,
@@ -37,7 +41,68 @@ class SauvegardeRepositoryTest {
             daoTechniciens,
             daoPrestations,
             daoVerifications,
+            daoFactures,
+            daoMateriel,
+            daoMaintenance,
         )
+
+    /**
+     * Le plan de maintenance fait l'aller-retour entier, journal compris.
+     *
+     * Il part dans l'archive pour la raison qui y a fait entrer les paliers
+     * dégressifs et les seuils du magasin — ce n'est pas une donnée qu'on
+     * retrouve —, et le journal pour une raison plus forte : c'est la preuve
+     * qu'une maintenance contractuelle a été faite. Perdre une gamme coûte une
+     * saisie ; perdre le journal coûte la pièce qu'un contrôle réclamera.
+     */
+    @Test
+    fun `le plan de maintenance fait l'aller-retour sans perte`() = runTest {
+        daoMaintenance.enregistrerGamme(GAMME)
+        daoMaintenance.enregistrerPoint(POINT_GAMME)
+        daoMaintenance.enregistrerAffectation(AFFECTATION)
+        daoMaintenance.enregistrerReleve(VISITE)
+
+        val contenu = repository.exporter().contenu
+        val neuf = FauxMaintenanceDao()
+        val accueil = SauvegardeRepository(
+            FauxInterventionDao(),
+            FauxClientDao(),
+            FauxTypeInterventionDao(),
+            FauxEquipementDao(),
+            FauxSuiviDao(),
+            FauxDevisDao(),
+            FauxParametresDao(),
+            FauxTechnicienDao(),
+            FauxPrestationDao(),
+            FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            neuf,
+        )
+        accueil.restaurer(contenu)
+
+        assertEquals(listOf(GAMME), neuf.gammes)
+        assertEquals(listOf(POINT_GAMME), neuf.points)
+        assertEquals(listOf(AFFECTATION), neuf.affectations)
+        assertEquals(listOf(VISITE), neuf.releves)
+    }
+
+    /**
+     * Une périodicité qu'on ne sait pas lire fait refuser **le fichier entier**,
+     * avant toute écriture. Même règle qu'un statut d'intervention inconnu : une
+     * périodicité est une valeur fixe de l'application, et un plan dont une
+     * cadence manquerait réclamerait des visites à la mauvaise date.
+     */
+    @Test
+    fun `une periodicite inconnue fait refuser l'archive`() = runTest {
+        daoMaintenance.enregistrerGamme(GAMME)
+        val contenu = repository.exporter().contenu
+            .replace("\"MENSUEL\"", "\"TOUS_LES_TROIS_JEUDIS\"")
+
+        val resultat = vierge().restaurer(contenu)
+
+        assertEquals(ResultatRestauration.Illisible, resultat)
+    }
 
     @Test
     fun `ce qui est exporte revient identique`() = runTest {
@@ -86,6 +151,9 @@ class SauvegardeRepositoryTest {
             FauxTechnicienDao(autreInterventions),
             FauxPrestationDao(),
             FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
         ).restaurer(contenu)
 
         assertEquals(CLIENT, autreClients.contenu.single())
@@ -116,6 +184,9 @@ class SauvegardeRepositoryTest {
             FauxTechnicienDao(autreInterventions),
             FauxPrestationDao(),
             FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
         ).restaurer(contenu)
 
         assertEquals(EQUIPEMENT, autreEquipements.contenu.single())
@@ -160,6 +231,9 @@ class SauvegardeRepositoryTest {
             FauxTechnicienDao(interventions),
             FauxPrestationDao(),
             FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
         ).restaurer(contenu)
 
         assertEquals(ResultatRestauration.Illisible, resultat)
@@ -359,6 +433,9 @@ class SauvegardeRepositoryTest {
             FauxTechnicienDao(viergeInterventions),
             FauxPrestationDao(),
             FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
         ).restaurer(contenu)
 
         assertEquals(ResultatRestauration.Illisible, resultat)
@@ -408,6 +485,9 @@ class SauvegardeRepositoryTest {
             FauxTechnicienDao(autreInterventions),
             FauxPrestationDao(),
             FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
         ).restaurer(export.contenu)
 
         assertEquals(2, export.types)
@@ -516,7 +596,7 @@ class SauvegardeRepositoryTest {
      * restauration couperait le calcul d'itinéraire sans rien dire.
      */
     @Test
-    fun `le tarif revient et la cle du telephone survit`() = runTest {
+    fun `le tarif de deplacement revient entier`() = runTest {
         daoParametres.enregistrer(
             Parametres(
                 modeDeplacement = ModeDeplacement.KM_ET_HEURE,
@@ -524,18 +604,11 @@ class SauvegardeRepositoryTest {
                 prixHeureTrajet = 35.0,
                 minimumDeplacement = 25.0,
                 adresseDepart = "12 rue des Lilas, Lyon",
-                cleItineraire = "cle-de-celui-qui-exporte",
             ),
         )
 
         val export = repository.exporter()
-        assertTrue(
-            "la clé ne doit pas figurer dans le fichier",
-            !export.contenu.contains("cle-de-celui-qui-exporte"),
-        )
-
         val cible = Cible()
-        cible.parametres.enregistrer(Parametres(cleItineraire = "cle-du-telephone-cible"))
         cible.depot.restaurer(export.contenu)
 
         val reglages = cible.parametres.contenu!!
@@ -544,11 +617,56 @@ class SauvegardeRepositoryTest {
         assertEquals(35.0, reglages.prixHeureTrajet, 0.001)
         assertEquals(25.0, reglages.minimumDeplacement, 0.001)
         assertEquals("12 rue des Lilas, Lyon", reglages.adresseDepart)
-        assertEquals(
-            "la clé du téléphone qui restaure reste en place",
-            "cle-du-telephone-cible",
-            reglages.cleItineraire,
-        )
+    }
+
+    /**
+     * Plus aucune sauvegarde ne transporte de secret. La version précédente
+     * excluait une clé d'API du fichier ; celle-ci n'en a plus du tout, la clé
+     * vivant dans le relais. Le test reste, pour que la propriété ne se reperde
+     * pas le jour où un champ de ce genre reviendrait.
+     *
+     * **Il cherche un nom de champ, et non une sous-chaîne**, et il a fallu s'y
+     * reprendre : la première version balayait le fichier entier à la recherche
+     * de « cle », ce qui a fini par mordre le jour où le magasin a ajouté une
+     * liste `articles` — qui contient les trois lettres. Un test qui échoue sur
+     * un mot français ordinaire ne survit pas longtemps : il finit désactivé, et
+     * la propriété qu'il gardait avec lui. Il découpe donc les noms de champ en
+     * mots et compare mot à mot, ce qui attrape toujours `cleApi` ou
+     * `tokenItineraire` sans se déclencher sur `articles`.
+     *
+     * Les mots sans ambiguïté — `token`, `secret` — restent cherchés **partout**,
+     * valeurs comprises : un secret rangé sous un nom de champ anodin ne se
+     * repère qu'ainsi.
+     */
+    @Test
+    fun `le fichier ne transporte aucun secret`() = runTest {
+        daoParametres.enregistrer(Parametres(technicien = "Anthony Ouvrard", prixKm = 0.45))
+
+        val contenu = repository.exporter().contenu
+
+        val nomsDeChamp = Regex("\"([A-Za-z0-9_]+)\"\\s*:").findAll(contenu)
+            .map { it.groupValues[1] }
+            .toSet()
+        val motsSuspects = listOf("cle", "clé", "key", "apikey", "api", "token", "secret", "motdepasse")
+        nomsDeChamp.forEach { champ ->
+            // « cleApi » et « api_key » se découpent tous deux en mots ; le nom
+            // entier est comparé aussi, pour un champ qui serait juste « cle ».
+            val mots = champ.split(Regex("(?=[A-Z])|_")).map { it.lowercase() }.filter { it.isNotBlank() }
+            (mots + champ.lowercase()).forEach { mot ->
+                assertTrue(
+                    "le champ « $champ » porte le mot « $mot » : un secret ne doit " +
+                        "jamais entrer dans une sauvegarde",
+                    mot !in motsSuspects,
+                )
+            }
+        }
+
+        listOf("token", "secret").forEach { suspect ->
+            assertTrue(
+                "le fichier ne devrait nulle part contenir « $suspect »",
+                !contenu.contains(suspect, ignoreCase = true),
+            )
+        }
     }
 
     /** Un mode de facturation inconnu fait refuser le fichier entier. */
@@ -595,6 +713,9 @@ class SauvegardeRepositoryTest {
             FauxTechnicienDao(interventions),
             FauxPrestationDao(),
             FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
         )
     }
 
@@ -611,10 +732,87 @@ class SauvegardeRepositoryTest {
             FauxTechnicienDao(interventions),
             FauxPrestationDao(),
             FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
         )
     }
 
     private companion object {
+
+        val FACTURE_EMISE = Facture(
+            id = "fac-1",
+            numero = "FAC-2026-0042",
+            clientId = "cl-1",
+            clientNom = "Boucherie Lemoine",
+            objet = "Fuite de fluide",
+            statut = StatutFacture.EMISE,
+            emiseLe = LocalDate.of(2026, 3, 12),
+            echeanceLe = LocalDate.of(2026, 4, 11),
+            modifieLe = Instant.ofEpochMilli(1_757_500_000_000),
+        )
+
+        val AVOIR = Facture(
+            id = "av-1",
+            numero = "AV-2026-0001",
+            clientId = "cl-1",
+            clientNom = "Boucherie Lemoine",
+            objet = "Fuite de fluide",
+            statut = StatutFacture.EMISE,
+            emiseLe = LocalDate.of(2026, 3, 20),
+            nature = NatureFacture.AVOIR,
+            factureOrigineId = "fac-1",
+            factureOrigineNumero = "FAC-2026-0042",
+            factureOrigineEmiseLe = LocalDate.of(2026, 3, 12),
+            modifieLe = Instant.ofEpochMilli(1_757_500_000_000),
+        )
+
+        val LIGNE_FACTURE = LigneFacture(
+            id = "lf-1",
+            factureId = "fac-1",
+            designation = "Main-d'œuvre",
+            quantite = 2.0,
+            unite = "h",
+            prixUnitaire = 60.0,
+        )
+
+        val GAMME = GammeMaintenance(
+            id = "g-1",
+            libelle = "Visite mensuelle groupe froid",
+            periodicite = Periodicite.MENSUEL,
+            rang = 1,
+            modifieLe = Instant.ofEpochMilli(18),
+        )
+
+        val POINT_GAMME = PointGamme(
+            id = "pg-1",
+            gammeId = "g-1",
+            libelle = "Nettoyer le condenseur",
+            rang = 0,
+            modifieLe = Instant.ofEpochMilli(18),
+        )
+
+        val AFFECTATION = AffectationGamme(
+            id = "ag-1",
+            equipementId = "eq-1",
+            gammeId = "g-1",
+            depuisLe = LocalDate.of(2026, 6, 1),
+            modifieLe = Instant.ofEpochMilli(18),
+        )
+
+        val VISITE = ReleveGamme(
+            id = "rg-1",
+            equipementId = "eq-1",
+            equipementNom = "Centrale négatif",
+            gammeId = "g-1",
+            gammeLibelle = "Visite mensuelle groupe froid",
+            periodicite = Periodicite.MENSUEL,
+            faitLe = LocalDate.of(2026, 7, 2),
+            technicienId = null,
+            technicienNom = "Anthony O.",
+            notes = "Condenseur encrassé, nettoyé",
+            modifieLe = Instant.ofEpochMilli(18),
+        )
 
         val CLIENT = Client(
             id = "cl-1",
@@ -635,6 +833,15 @@ class SauvegardeRepositoryTest {
             id = "eq-1",
             clientId = "cl-1",
             nom = "Vitrine salle 2",
+            // La zone est posée ici plutôt que dans un test à elle : l'aller-retour
+            // compare les deux `Equipement` par égalité de `data class`, si bien
+            // qu'un champ oublié dans l'un des deux convertisseurs se voit sans
+            // qu'on ait à le nommer. C'est ce qui a fait entrer la zone au format 15.
+            zone = "Toiture",
+            // Même raison pour le détecteur (format 16), et posé à `true` plutôt
+            // qu'à son défaut : un champ oublié dans un convertisseur retomberait
+            // sur `false`, et l'aller-retour passerait sans rien avoir éprouvé.
+            detecteurFuite = true,
             modifieLe = Instant.ofEpochMilli(1_757_500_000_000),
         )
 
@@ -687,5 +894,169 @@ class SauvegardeRepositoryTest {
             calculeLe = Instant.ofEpochMilli(1_757_400_000_000),
             modifieLe = Instant.ofEpochMilli(1_757_500_000_000),
         )
+    }
+
+    /**
+     * Un fichier d'avant le format 15 ne porte pas de zone, et son absence veut
+     * dire ce qu'elle veut dire en base : le parc n'était pas rangé.
+     *
+     * Le test porte sur le convertisseur plutôt que sur un fichier entier,
+     * parce que c'est là que la propriété vit : un champ **facultatif avec sa
+     * valeur par défaut** est tout ce qui rend une sauvegarde ancienne relisible,
+     * et c'est la seule chose à ne pas perdre en ajoutant un champ. Une zone est
+     * du texte libre : elle ne fait jamais refuser le fichier, à la différence
+     * d'un statut ou d'une périodicité.
+     */
+    /**
+     * Une facture et son avoir font l'aller-retour, lien et référence compris.
+     *
+     * Sans l'avoir, une restauration referait apparaître **due** une facture
+     * qu'on a soi-même créditée. La comparaison porte sur les `data class`
+     * entières, si bien qu'un champ oublié dans l'un des deux convertisseurs se
+     * voit sans qu'on ait à le nommer.
+     */
+    @Test
+    fun `une facture et son avoir reviennent identiques`() = runTest {
+        daoFactures.creer(FACTURE_EMISE, listOf(LIGNE_FACTURE))
+        daoFactures.creer(AVOIR, listOf(LIGNE_FACTURE.copy(id = "lf-2", factureId = AVOIR.id)))
+        val contenu = repository.exporter().contenu
+
+        val arrivee = FauxFactureDao()
+        val interventions = FauxInterventionDao()
+        val depot = SauvegardeRepository(
+            interventions,
+            FauxClientDao(),
+            FauxTypeInterventionDao(interventions),
+            FauxEquipementDao(interventions),
+            FauxSuiviDao(),
+            FauxDevisDao(),
+            FauxParametresDao(),
+            FauxTechnicienDao(interventions),
+            FauxPrestationDao(),
+            FauxVerificationFluideDao(),
+            arrivee,
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
+        )
+        depot.restaurer(contenu)
+
+        assertEquals(FACTURE_EMISE, arrivee.parId(FACTURE_EMISE.id))
+        assertEquals(AVOIR, arrivee.parId(AVOIR.id))
+        assertEquals(2, arrivee.contenuLignes.size)
+    }
+
+    /**
+     * Un fichier d'avant le format 17 ne connaît pas les avoirs : tout y est
+     * facture, et c'est ce que son absence de nature doit vouloir dire.
+     */
+    @Test
+    fun `une facture d'avant le format 17 se relit en facture`() {
+        val ancienne = FactureSauvegarde(id = "fac-1", numero = "FAC-2026-0001", statut = "EMISE")
+
+        val relue = ancienne.versFacture()!!
+
+        assertEquals(NatureFacture.FACTURE, relue.nature)
+        assertNull(relue.factureOrigineId)
+        assertEquals("", relue.factureOrigineNumero)
+    }
+
+    /**
+     * Une nature inconnue fait refuser le fichier, comme un statut : la deviner
+     * ferait d'un avoir une facture à réclamer, ou l'inverse.
+     */
+    @Test
+    fun `une nature de facture inconnue fait refuser le fichier`() = runTest {
+        val contenu = """
+            {
+              "format": 16,
+              "exporteeLe": "2026-09-09T08:00:00Z",
+              "factures": [
+                { "id": "fac-1", "numero": "FAC-2026-0001", "statut": "EMISE", "nature": "REMISE" }
+              ]
+            }
+        """.trimIndent()
+
+        assertEquals(ResultatRestauration.Illisible, repository.restaurer(contenu))
+        assertTrue("rien n'est écrit avant la validation", daoFactures.contenu.isEmpty())
+    }
+
+    @Test
+    fun `une machine d'avant le format 15 se relit sans zone`() {
+        val ancienne = EquipementSauvegarde(id = "eq-1", clientId = "cl-1", nom = "Vitrine")
+
+        val relue = ancienne.versEquipement()
+
+        assertEquals("", relue.zone)
+        assertEquals("Vitrine", relue.nom)
+    }
+
+    /**
+     * Un fichier d'avant le format 16 ne dit rien du détecteur de fuite, et son
+     * silence se relit **sans détecteur** : la périodicité la plus exigeante,
+     * comme en base. L'inverse ferait reculer d'un an, à la restauration, les
+     * échéances d'un parc dont personne n'a dit qu'il était équipé.
+     *
+     * Lu depuis du texte, et non depuis un constructeur, parce que c'est la
+     * propriété qui compte : une clé **absente** du fichier, pas un paramètre
+     * omis dans le code.
+     */
+    @Test
+    fun `une machine d'avant le format 16 se relit sans detecteur`() {
+        val texte = """{"id":"eq-1","clientId":"cl-1","nom":"Vitrine","fluide":"R404A","chargeKg":12.0}"""
+
+        val relue = JSON_SAUVEGARDE.decodeFromString(EquipementSauvegarde.serializer(), texte).versEquipement()
+
+        assertEquals(false, relue.detecteurFuite)
+        assertEquals("R404A", relue.fluide)
+    }
+
+    /**
+     * Les choix HT ou TTC reviennent entiers : restaurer sans eux ferait marger
+     * sur le HT une entreprise en franchise qui paie la TVA du fournisseur sans la
+     * récupérer — une marge plus faible que prévu, sur chaque devis repris.
+     */
+    @Test
+    fun `le chiffrage HT ou TTC revient entier`() = runTest {
+        daoParametres.enregistrer(
+            Parametres(
+                coutAchat = CoutAchat.TTC,
+                saisieTtc = true,
+                ttcParLigne = true,
+                sousTotaux = true,
+            ),
+        )
+
+        val cible = Cible()
+        cible.depot.restaurer(repository.exporter().contenu)
+
+        val reglages = cible.parametres.contenu!!
+        assertEquals(CoutAchat.TTC, reglages.coutAchat)
+        assertTrue(reglages.saisieTtc)
+        assertTrue(reglages.ttcParLigne)
+        assertTrue(reglages.sousTotaux)
+    }
+
+    /** Des réglages d'avant le format 18 se relisent comme la base migrée : rien ne change. */
+    @Test
+    fun `des reglages d'avant le format 18 se relisent sans rien changer`() {
+        val texte = """{"technicien":"Karim","coefficientMateriel":1.4}"""
+
+        val relus = JSON_SAUVEGARDE.decodeFromString(ParametresSauvegarde.serializer(), texte).versParametres()!!
+
+        assertEquals(CoutAchat.SELON_REGIME, relus.coutAchat)
+        assertFalse(relus.saisieTtc)
+        assertFalse(relus.ttcParLigne)
+        assertFalse(relus.sousTotaux)
+    }
+
+    /** Un coût d'achat inconnu fait refuser le fichier, comme un mode de déplacement. */
+    @Test
+    fun `un cout d'achat inconnu fait refuser le fichier`() = runTest {
+        val douteux = """
+            {"format": 18, "exporteeLe": "2026-10-27T10:00:00Z",
+             "parametres": {"coutAchat": "A_PEU_PRES"}}
+        """.trimIndent()
+
+        assertEquals(ResultatRestauration.Illisible, vierge().restaurer(douteux))
     }
 }

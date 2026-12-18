@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
@@ -26,15 +27,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.frigopro.app.ui.Nombres
+import com.frigopro.app.ui.theme.LocalCibles
 import com.frigopro.app.ui.theme.StyleChiffre
 
 /**
@@ -200,7 +206,17 @@ private fun champDe(valeur: Double?): TextFieldValue {
     return TextFieldValue(texte, TextRange(texte.length))
 }
 
-/** Une rangée de pastilles dont une seule est retenue : les onglets de la maquette. */
+/**
+ * Une rangée de pastilles dont une seule est retenue : les onglets de la maquette.
+ *
+ * C'est le **contrôle de navigation** de trois onglets — Planning, Factures et
+ * Atelier portent chacun leur bascule sous le titre —, et elle suit donc le mode
+ * gants comme tout ce qui décide de quelque chose : sa hauteur vient de
+ * [LocalCibles]. Trois pastilles au plus, et aucun défilement : la Tournée en
+ * avait porté quatre, et la dernière sortait de l'écran sur un téléphone de
+ * 320 points sans rien pour dire qu'elle existait — la règle de [RangeeOnglets],
+ * tenue ici en limitant le nombre plutôt qu'en empilant icône et libellé.
+ */
 @Composable
 fun <T> RangeePastilles(
     options: List<T>,
@@ -208,11 +224,17 @@ fun <T> RangeePastilles(
     libelle: (T) -> String,
     onChoisir: (T) -> Unit,
     modifier: Modifier = Modifier,
+    egales: Boolean = false,
 ) {
+    val hauteur = LocalCibles.current.pastille
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
             val choisie = option == retenue
+            // `egales` : poids égaux sur la largeur, libellé réduit s'il déborde.
+            var reduction by remember { mutableStateOf(1f) }
             Surface(
+                modifier = (if (egales) Modifier.weight(1f) else Modifier)
+                    .heightIn(min = hauteur),
                 shape = MaterialTheme.shapes.small,
                 color = if (choisie) {
                     MaterialTheme.colorScheme.primary
@@ -221,21 +243,117 @@ fun <T> RangeePastilles(
                 },
                 onClick = { onChoisir(option) },
             ) {
-                Text(
-                    text = libelle(option),
-                    style = if (choisie) {
+                // Centré dans la hauteur de la cible : en mode gants la pastille
+                // grandit, et le libellé ne doit pas rester collé en haut.
+                Box(
+                    modifier = Modifier
+                        .then(if (egales) Modifier.fillMaxWidth() else Modifier)
+                        .padding(horizontal = if (egales) 4.dp else 12.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val base = if (choisie) {
                         MaterialTheme.typography.labelMedium
                     } else {
                         MaterialTheme.typography.bodyMedium
-                    },
-                    color = if (choisie) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.secondary
-                    },
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                    maxLines = 1,
-                )
+                    }
+                    Text(
+                        text = libelle(option),
+                        style = if (egales && reduction < 1f) {
+                            base.copy(fontSize = base.fontSize * reduction)
+                        } else {
+                            base
+                        },
+                        onTextLayout = { r ->
+                            if (egales && r.hasVisualOverflow && reduction > 0.6f) {
+                                reduction *= 0.92f
+                            }
+                        },
+                        color = if (choisie) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Une rangée d'onglets à largeur égale : une icône, et son libellé dessous.
+ *
+ * Elle existe pour un cas que [RangeePastilles] ne sait pas tenir : **cinq**
+ * choix. Les volets d'une intervention s'appelaient Fiche, Relevés, Pièces,
+ * Photos et Rapport, et les cinq pastilles mises côte à côte faisaient près de
+ * quatre cents points de large pour trois cent vingt disponibles. La rangée
+ * défilait donc horizontalement, et « Rapport » — le volet où l'on fait signer
+ * et où l'on clôture, c'est-à-dire le dernier geste de chaque intervention —
+ * pouvait se trouver hors de l'écran, sans rien pour dire qu'il existait.
+ *
+ * Empiler l'icône et le libellé est ce qui fait tenir les cinq : la largeur d'un
+ * onglet n'est plus celle de son texte en corps courant mais celle de son
+ * libellé en petites capitales, et les cinq se partagent alors l'écran à parts
+ * égales. L'icône n'est pas là pour décorer — elle porte le sens à la place des
+ * lettres qu'on a retirées, et c'est pour cela qu'un onglet en a besoin d'une
+ * qui lui soit propre.
+ *
+ * Aucun défilement, et c'est la propriété à garder : tout ce qui est atteignable
+ * se voit. Un sixième volet demanderait de reprendre cette décision plutôt que
+ * de rétrécir celui-ci.
+ */
+@Composable
+fun <T> RangeeOnglets(
+    options: List<T>,
+    retenue: T,
+    libelle: (T) -> String,
+    icone: (T) -> ImageVector,
+    onChoisir: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        options.forEach { option ->
+            val choisie = option == retenue
+            val encre = if (choisie) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.secondary
+            }
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.small,
+                color = if (choisie) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                onClick = { onChoisir(option) },
+            ) {
+                Column(
+                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = icone(option),
+                        // Le libellé est juste dessous : le répéter en
+                        // description ferait tout lire deux fois à voix haute.
+                        contentDescription = null,
+                        tint = encre,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = libelle(option),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = encre,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -253,6 +371,12 @@ fun ChampRecherche(
     onValeur: (String) -> Unit,
     indication: String,
     modifier: Modifier = Modifier,
+    /**
+     * De quoi lui donner le focus d'emblée : la recherche d'« Aujourd'hui »
+     * s'ouvre par une loupe, et une loupe qui ouvre un champ où il faut encore
+     * toucher pour écrire est un geste de trop.
+     */
+    focus: FocusRequester? = null,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -273,7 +397,9 @@ fun ChampRecherche(
             BasicTextField(
                 value = valeur,
                 onValueChange = onValeur,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .let { champ -> if (focus != null) champ.focusRequester(focus) else champ },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onSurface,
                 ),

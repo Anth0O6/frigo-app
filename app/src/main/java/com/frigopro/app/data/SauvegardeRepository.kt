@@ -70,6 +70,9 @@ class SauvegardeRepository(
     private val technicienDao: TechnicienDao,
     private val prestationDao: PrestationDao,
     private val verificationFluideDao: VerificationFluideDao,
+    private val factureDao: FactureDao,
+    private val materielDao: MaterielDao,
+    private val maintenanceDao: MaintenanceDao,
     private val maintenant: () -> Instant = { Instant.now() },
 ) {
 
@@ -90,6 +93,16 @@ class SauvegardeRepository(
         val prestations = prestationDao.toutes()
         val verifications = verificationFluideDao.toutes()
         val trajets = devisDao.tousLesTrajets()
+        val factures = factureDao.toutes()
+        val lignesFacture = factureDao.toutesLesLignes()
+        val fournisseurs = materielDao.tousLesFournisseurs()
+        val articles = materielDao.tousLesArticles()
+        val stocks = materielDao.tousLesStocks()
+        val paliers = prestationDao.tousLesPaliers()
+        val gammes = maintenanceDao.toutesLesGammes()
+        val pointsGamme = maintenanceDao.tousLesPoints()
+        val affectations = maintenanceDao.toutesLesAffectations()
+        val relevesGamme = maintenanceDao.tousLesReleves()
         val sauvegarde = Sauvegarde(
             format = FORMAT_COURANT,
             exporteeLe = maintenant().toString(),
@@ -109,6 +122,16 @@ class SauvegardeRepository(
             prestations = prestations.map { it.versSauvegarde() },
             verificationsFluide = verifications.map { it.versSauvegarde() },
             trajets = trajets.map { it.versSauvegarde() },
+            factures = factures.map { it.versSauvegarde() },
+            lignesFacture = lignesFacture.map { it.versSauvegarde() },
+            fournisseurs = fournisseurs.map { it.versSauvegarde() },
+            articles = articles.map { it.versSauvegarde() },
+            stocks = stocks.map { it.versSauvegarde() },
+            paliers = paliers.map { it.versSauvegarde() },
+            gammes = gammes.map { it.versSauvegarde() },
+            pointsGamme = pointsGamme.map { it.versSauvegarde() },
+            affectationsGamme = affectations.map { it.versSauvegarde() },
+            relevesGamme = relevesGamme.map { it.versSauvegarde() },
         )
 
         // Les signatures sont des images comme les autres, rangées au même
@@ -159,12 +182,20 @@ class SauvegardeRepository(
         if (prestations.any { it == null }) return ResultatRestauration.Illisible
         val trajets = sauvegarde.trajets.map { it.versTrajet() }
         if (trajets.any { it == null }) return ResultatRestauration.Illisible
+        val factures = sauvegarde.factures.map { it.versFacture() }
+        if (factures.any { it == null }) return ResultatRestauration.Illisible
+        val fournisseurs = sauvegarde.fournisseurs.map { it.versFournisseur() }
+        if (fournisseurs.any { it == null }) return ResultatRestauration.Illisible
+        val stocks = sauvegarde.stocks.map { it.versStock() }
+        if (stocks.any { it == null }) return ResultatRestauration.Illisible
+        val gammes = sauvegarde.gammes.map { it.versGamme() }
+        if (gammes.any { it == null }) return ResultatRestauration.Illisible
+        val affectations = sauvegarde.affectationsGamme.map { it.versAffectation() }
+        if (affectations.any { it == null }) return ResultatRestauration.Illisible
+        val relevesGamme = sauvegarde.relevesGamme.map { it.versReleveGamme() }
+        if (relevesGamme.any { it == null }) return ResultatRestauration.Illisible
 
-        // La clé d'itinéraire ne voyage pas dans le fichier : on relit celle du
-        // téléphone pour la reposer telle quelle, sans quoi restaurer par-dessus
-        // une installation en service couperait le calcul sans rien dire.
-        val cleActuelle = parametresDao.lire()?.cleItineraire ?: ""
-        val reglages = sauvegarde.parametres?.versParametres(cleActuelle)
+        val reglages = sauvegarde.parametres?.versParametres()
         if (sauvegarde.parametres != null && reglages == null) {
             return ResultatRestauration.Illisible
         }
@@ -174,6 +205,8 @@ class SauvegardeRepository(
         // Les techniciens avant les interventions, qui les désignent.
         technicienDao.enregistrerTous(sauvegarde.techniciens.map { it.versTechnicien() })
         prestationDao.enregistrerToutes(prestations.filterNotNull())
+        // Les paliers après les prestations, dont ils portent l'identifiant.
+        prestationDao.enregistrerPaliers(sauvegarde.paliers.map { it.versPalier() })
         verificationFluideDao.enregistrerToutes(verifications)
         val types = sauvegarde.types.map { it.versType() }
         val clients = sauvegarde.clients.map { it.versClient() }
@@ -197,6 +230,27 @@ class SauvegardeRepository(
         // Les trajets après les devis, comme les lignes : un trajet ne doit pas
         // désigner un devis que la base ne contient pas encore.
         devisDao.enregistrerTrajets(trajets.filterNotNull())
+        // Les factures après les interventions et les devis, dont elles portent
+        // l'identifiant — même règle que partout : rien ne doit désigner une
+        // ligne que la base ne contient pas encore.
+        factureDao.enregistrerToutes(factures.filterNotNull())
+        factureDao.enregistrerLignes(sauvegarde.lignesFacture.map { it.versLigne() })
+        // Le magasin : les fournisseurs avant les articles, qui les désignent, et
+        // les stocks en dernier, qui désignent les articles. Même règle que
+        // partout — rien ne doit pointer sur une ligne que la base n'a pas encore.
+        materielDao.enregistrerFournisseurs(fournisseurs.filterNotNull())
+        materielDao.enregistrerArticles(sauvegarde.articles.map { it.versArticle() })
+        materielDao.enregistrerStocks(stocks.filterNotNull())
+        // Le plan de maintenance en dernier : les points et les affectations
+        // portent l'identifiant d'une gamme, et les affectations celui d'une
+        // machine. Même règle que partout — rien ne doit désigner une ligne que
+        // la base ne contient pas encore. Le journal vient après tout le reste,
+        // ses deux liens étant nullables : il se relit entier même quand la
+        // gamme ou la machine qu'il nommait a disparu entre-temps.
+        maintenanceDao.enregistrerGammes(gammes.filterNotNull())
+        maintenanceDao.enregistrerPoints(sauvegarde.pointsGamme.map { it.versPointGamme() })
+        maintenanceDao.enregistrerAffectations(affectations.filterNotNull())
+        maintenanceDao.enregistrerReleves(relevesGamme.filterNotNull())
         reglages?.let { parametresDao.enregistrer(it) }
 
         return ResultatRestauration.Reussie(

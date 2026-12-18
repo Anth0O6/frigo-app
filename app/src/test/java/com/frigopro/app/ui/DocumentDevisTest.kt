@@ -96,9 +96,11 @@ class DocumentDevisTest {
         )
 
         assertEquals("Karim Benali", document.emetteur.first())
-        assertTrue(
-            "et le SIRET manquant est signalé, à nous et non au client",
-            document.mentions.any { it.contains("SIRET non renseigné") },
+        // Le SIRET manquant se dit à l'écran, avant l'export : une note adressée
+        // à soi-même n'a pas à partir chez le client.
+        assertFalse(
+            "aucune note technique sur le document du client",
+            (document.mentions + document.emetteur).any { it.contains("SIRET") || it.contains("Réglages") },
         )
     }
 
@@ -160,6 +162,28 @@ class DocumentDevisTest {
             document.totaux.any { it.intitule.contains("TVA", ignoreCase = true) },
         )
         assertTrue(document.mentions.contains(Parametres.MENTION_FRANCHISE))
+    }
+
+    /**
+     * En franchise le prix écrit est celui que le client paie : rien n'y est
+     * « HT », ni les colonnes ni un total au-dessus du total à payer, qui ferait
+     * attendre une TVA qui ne viendra pas.
+     */
+    @Test
+    fun `en franchise en base, rien n'est dit hors taxes`() {
+        val document = DocumentDevis.de(devis(assujetti = false), entreprise, client, mai)
+
+        assertFalse("les colonnes ne sont pas titrées HT", document.horsTaxes)
+        assertEquals(listOf("TOTAL À PAYER"), document.totaux.map { it.intitule })
+        assertFalse(document.totaux.any { it.intitule.contains("HT") })
+    }
+
+    @Test
+    fun `assujettie, les prix sont hors taxes et la TVA s'ajoute`() {
+        val document = DocumentDevis.de(devis(), entreprise, client, mai)
+
+        assertTrue(document.horsTaxes)
+        assertEquals("Total HT", document.totaux.first().intitule)
     }
 
     /** Une entreprise assujettie ne porte pas la mention : l'y mettre serait faux. */
@@ -275,5 +299,48 @@ class DocumentDevisTest {
         val document = DocumentDevis.de(devis(), entreprise, client, mai)
 
         assertTrue(document.mentions.any { it.contains("Bon pour accord") })
+    }
+
+    // — Ce que le document ne dit pas ————————————————————————————————————
+
+    /**
+     * Le prix d'achat ne sort **jamais** sur le devis du client.
+     *
+     * Il est sur la ligne en base depuis que le matériel se chiffre depuis le
+     * magasin, et il sert à la marge affichée au technicien — à l'écran, et
+     * nulle part ailleurs. Un client qui lit ce qu'on a payé le split ne
+     * discute plus le devis, il discute la marge.
+     *
+     * Le test cherche le **montant exact** et le symbole, et non « 640 » : un
+     * contrôle qui mord sur un nombre ordinaire finit désactivé, et la propriété
+     * qu'il gardait part avec lui. C'est la leçon du test de secret de la
+     * sauvegarde, et celle du compte-rendu imprimé.
+     */
+    @Test
+    fun `le prix d'achat du materiel ne parait nulle part sur le devis`() {
+        val document = DocumentDevis.de(
+            devis(
+                lignes = listOf(
+                    LigneDevis(
+                        devisId = "d-1",
+                        designation = "Split mural 3,5 kW",
+                        quantite = 1.0,
+                        prixUnitaire = 890.0,
+                        prixAchat = 643.17,
+                    ),
+                ),
+            ),
+            entreprise,
+            client,
+            mai,
+        )
+
+        val imprime = document.lignes.flatMap {
+            listOf(it.designation, it.quantite, it.prixUnitaire, it.montant)
+        } + document.mentions + document.emetteur + document.destinataire
+
+        assertFalse(imprime.any { it.contains("643,17") })
+        // Et le prix de vente, lui, est bien là : la ligne dit ce que le client paie.
+        assertTrue(imprime.any { it.contains("890,00") })
     }
 }

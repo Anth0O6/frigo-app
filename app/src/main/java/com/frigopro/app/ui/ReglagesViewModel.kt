@@ -7,17 +7,26 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.frigopro.app.FrigoProApplication
+import com.frigopro.app.data.ClientRepository
+import com.frigopro.app.data.EquipementRepository
+import com.frigopro.app.data.InterventionRepository
 import com.frigopro.app.data.ModeDeplacement
+import com.frigopro.app.data.PalierPrestation
+import com.frigopro.app.data.CoutAchat
 import com.frigopro.app.data.Parametres
 import com.frigopro.app.data.ParametresRepository
 import com.frigopro.app.data.Prestation
 import com.frigopro.app.data.PrestationRepository
+import com.frigopro.app.data.RegistreFluides
+import com.frigopro.app.data.SuiviRepository
 import com.frigopro.app.data.TypeIntervention
 import com.frigopro.app.data.TypeInterventionRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -46,7 +55,79 @@ class ReglagesViewModel(
     private val typeRepository: TypeInterventionRepository,
     private val parametresRepository: ParametresRepository,
     private val prestationRepository: PrestationRepository,
+    /**
+     * Ce qu'il faut pour sortir le registre des fluides.
+     *
+     * Quatre dépôts pour un seul bouton, et c'est le prix d'un document qui
+     * traverse toute l'application : un mouvement ne porte ni la date de
+     * l'intervention, ni le nom du client, ni celui de la machine — et une ligne
+     * de registre sans ces trois-là n'est pas une trace (voir [RegistreFluides]).
+     */
+    private val suivi: SuiviRepository,
+    private val interventions: InterventionRepository,
+    private val clients: ClientRepository,
+    private val equipements: EquipementRepository,
+    /** Même interface, et même raison, que dans [DevisViewModel]. */
+    private val pdf: ProducteurPdf,
 ) : ViewModel() {
+
+    /**
+     * Les années où du fluide a bougé, la plus récente d'abord.
+     *
+     * Observées plutôt que lues une fois : le premier mouvement d'une
+     * installation neuve doit faire apparaître l'année sans qu'on ait à
+     * relancer l'application. Le flux des interventions est le plus lourd du
+     * projet, mais il ne coule que tant que l'onglet est ouvert — et les
+     * Réglages sont l'onglet qu'on ouvre le moins.
+     */
+    val anneesRegistre: StateFlow<List<Int>> =
+        combine(suivi.observerRegistre(), interventions.observerToutes()) { mouvements, tournees ->
+            RegistreFluides.annees(mouvements, tournees)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS),
+            initialValue = emptyList(),
+        )
+
+    private val _documentPret = MutableStateFlow<Uri?>(null)
+
+    /** Le PDF écrit, tant que l'écran ne l'a pas partagé. Même motif qu'ailleurs. */
+    val documentPret: StateFlow<Uri?> = _documentPret.asStateFlow()
+
+    private val _echecExport = MutableStateFlow(false)
+
+    val echecExport: StateFlow<Boolean> = _echecExport.asStateFlow()
+
+    /**
+     * Sort le registre d'une année.
+     *
+     * Les quatre listes sont prises **au moment de l'export** et non observées
+     * en permanence : un registre est une photographie datée, et l'écran n'a
+     * rien à afficher d'elles entre deux exports.
+     */
+    fun onExporterRegistre(annee: Int) {
+        viewModelScope.launch {
+            val registre = RegistreFluides.pour(
+                annee = annee,
+                mouvements = suivi.observerRegistre().first(),
+                interventions = interventions.observerToutes().first(),
+                clients = clients.clients.first(),
+                equipements = equipements.equipements.first(),
+            )
+            val document = DocumentRegistre.de(registre, parametres.value)
+            val produit = pdf.produire(document)
+            if (produit != null) _documentPret.value = produit else _echecExport.value = true
+        }
+    }
+
+    /** L'écran a ouvert le partage : le document n'a plus à être annoncé. */
+    fun onDocumentPartage() {
+        _documentPret.value = null
+    }
+
+    fun onEchecVu() {
+        _echecExport.value = false
+    }
 
     /** Les réglages, jamais `null` : voir [ParametresRepository]. */
     val parametres: StateFlow<Parametres> = parametresRepository.parametres
@@ -68,7 +149,67 @@ class ReglagesViewModel(
 
     fun onTauxHoraire(taux: Double) = modifier { it.copy(tauxHoraire = taux) }
 
+    /**
+     * Ce qu'une heure de technicien **coûte à l'entreprise**, hors taxes.
+     *
+     * La colonne existait depuis la migration 16, la sauvegarde l'emportait et
+     * `RentabiliteIntervention` la lisait — mais aucun écran ne la saisissait. La
+     * fiche d'une intervention invitait donc à la renseigner « dans les
+     * Réglages », où il n'y avait rien à renseigner, et la marge d'une
+     * intervention était de ce fait impossible à obtenir. C'est ce setter qui
+     * manquait.
+     *
+     * Ramené au positif, et rien de plus : zéro veut dire « non renseigné », et
+     * le calcul se déclare alors non chiffrable plutôt que d'afficher une marge
+     * égale à la recette.
+     */
+    fun onCoutHoraireInterne(cout: Double) =
+        modifier { it.copy(coutHoraireInterne = cout.coerceAtLeast(0.0)) }
+
     fun onTauxTva(taux: Double) = modifier { it.copy(tauxTva = taux) }
+
+    fun onCoutAchat(cout: CoutAchat) = modifier { it.copy(coutAchat = cout) }
+
+    fun onSaisieTtc(actif: Boolean) = modifier { it.copy(saisieTtc = actif) }
+
+    fun onTtcParLigne(actif: Boolean) = modifier { it.copy(ttcParLigne = actif) }
+
+    fun onSousTotaux(actif: Boolean) = modifier { it.copy(sousTotaux = actif) }
+
+    /**
+     * Le délai de paiement accordé, en jours.
+     *
+     * Ramené dans les bornes du code de commerce : soixante jours date de
+     * facture au plus (art. L. 441-10), et jamais moins d'un jour — une échéance
+     * au jour de l'émission serait une facture déjà en retard le jour où elle
+     * part. Le défaut reste trente, le délai supplétif.
+     */
+    fun onDelaiPaiement(jours: Int) =
+        modifier { it.copy(delaiPaiementJours = jours.coerceIn(1, Parametres.DELAI_MAXIMUM_JOURS)) }
+
+    /**
+     * Le taux annuel des pénalités de retard.
+     *
+     * Zéro veut dire « non fixé », et non « pas de pénalités » : faute de taux
+     * convenu, c'est le taux légal qui s'applique de plein droit, et c'est lui
+     * que le document mentionne alors. Le plancher du code de commerce est de
+     * trois fois le taux d'intérêt légal ; un taux plus bas serait inopposable,
+     * et l'écran le dit plutôt que de le corriger en silence.
+     */
+    fun onTauxPenalites(taux: Double) =
+        modifier { it.copy(tauxPenalitesRetard = taux.coerceAtLeast(0.0)) }
+
+    /**
+     * Le coefficient appliqué au prix d'achat faute de prix de vente en fiche.
+     *
+     * Ramené au positif, et rien de plus : un coefficient **inférieur à 1** est
+     * une vente à perte, ce qui arrive et se décide — on prend un chantier au
+     * coûtant pour en gagner un autre. L'écran du devis le signale, il ne le
+     * réécrit pas dans le dos de celui qui le saisit. Même règle que le taux de
+     * pénalités sous son plancher légal.
+     */
+    fun onCoefficientMateriel(coefficient: Double) =
+        modifier { it.copy(coefficientMateriel = coefficient.coerceAtLeast(0.0)) }
 
     // — L'identité de l'entreprise : l'en-tête des documents —————————————————
 
@@ -115,8 +256,6 @@ class ReglagesViewModel(
     fun onRefacturerPeages(refacturer: Boolean) =
         modifier { it.copy(refacturerPeages = refacturer) }
 
-    /** La clé est nettoyée : un copier-coller traîne souvent un espace ou un saut. */
-    fun onCleItineraire(cle: String) = modifier { it.copy(cleItineraire = cle.trim()) }
 
     /**
      * Pose le logo choisi dans la galerie.
@@ -167,6 +306,33 @@ class ReglagesViewModel(
      */
     fun onSupprimerPrestation(prestation: Prestation) {
         viewModelScope.launch { prestationRepository.supprimer(prestation.id) }
+    }
+
+    /**
+     * Les paliers dégressifs, par identifiant de prestation.
+     *
+     * Un seul flux pour tout le catalogue plutôt qu'un par prestation : la
+     * section les affiche toutes ensemble, et vingt et un flux séparés auraient
+     * fait vingt et une requêtes pour une table qui tient en trois lignes.
+     */
+    val paliers: StateFlow<Map<String, List<PalierPrestation>>> = prestationRepository.paliers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), emptyMap())
+
+    /**
+     * Pose le prix d'un rang d'unité.
+     *
+     * Le dépôt refuse un rang inférieur à 2 : le rang 1 est le prix de la
+     * prestation, et le dupliquer l'aurait fait diverger au premier changement
+     * de tarif.
+     */
+    fun onDefinirPalier(prestationId: String, aPartirDe: Int, prixUnitaire: Double) {
+        viewModelScope.launch {
+            prestationRepository.definirPalier(prestationId, aPartirDe, prixUnitaire)
+        }
+    }
+
+    fun onSupprimerPalier(id: String) {
+        viewModelScope.launch { prestationRepository.supprimerPalier(id) }
     }
 
     private fun modifier(transformation: (Parametres) -> Parametres) {
@@ -245,6 +411,11 @@ class ReglagesViewModel(
                     conteneur.typesIntervention,
                     conteneur.parametres,
                     conteneur.prestations,
+                    conteneur.suivi,
+                    conteneur.interventions,
+                    conteneur.clients,
+                    conteneur.equipements,
+                    ProducteurPdfAndroid(conteneur.documents, conteneur.photos),
                 )
             }
         }

@@ -3,8 +3,10 @@ package com.frigopro.app.data
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.text.Collator
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -76,6 +78,53 @@ data class Equipement(
     val chargeKg: Double? = null,
     val misEnServiceLe: LocalDate? = null,
     val dernierControleLe: LocalDate? = null,
+    /**
+     * Où la machine se trouve sur le site : « toiture », « linéaire surgelés »,
+     * « local technique ».
+     *
+     * C'est la **maintenance préventive** qui l'a rendue nécessaire, et à partir
+     * d'un seuil précis : une ronde journalière sur cinquante machines produit
+     * chaque matin une liste de cinquante lignes, qu'on ne parcourt pas — on
+     * parcourt un site **zone par zone**, et la liste doit suivre le trajet des
+     * pieds plutôt que l'ordre alphabétique. En dessous d'une dizaine la question
+     * ne se posait pas, et c'est pourquoi ce champ n'existait pas.
+     *
+     * **Du texte libre, et non une table.** Une zone n'a ni adresse, ni
+     * historique, ni photos : ce n'est pas une entité, c'est une étiquette. Lui
+     * donner sa table aurait demandé un écran pour la créer, une règle pour la
+     * supprimer et une propagation de renommage — tout cela pour une chaîne. La
+     * contrepartie est connue : le texte libre dérive, « Toiture » et « toit »
+     * cohabitent. C'est pour cela que la saisie **propose les zones déjà
+     * employées** (voir [zonesDe]), exactement comme l'écran des fournisseurs
+     * filtre sur la ville, qui est aussi du texte libre sur `Client`.
+     *
+     * Vide veut dire **non rangée**, et non « zone sans nom » : une machine sans
+     * zone remonte dans un groupe « Sans zone » plutôt que de disparaître, parce
+     * qu'une machine qu'on ne voit nulle part est une machine qu'on n'entretient
+     * pas.
+     */
+    val zone: String = "",
+    /**
+     * La machine porte un **système de détection des fuites fixe** — installé à
+     * demeure sur le circuit ou dans le local, et qui alerte de lui-même.
+     *
+     * C'est ce qui **double l'intervalle** des contrôles d'étanchéité (règlement
+     * 517/2014, art. 4 § 3), et c'est pour cela qu'il est porté ici plutôt que
+     * seulement demandé dans l'outil F-Gas : sans lui, l'accueil et la fiche
+     * retenaient toujours la périodicité la plus exigeante. Voir
+     * [PeriodiciteControle.pour] et [EtatEtancheite.de].
+     *
+     * Un détecteur **portatif** ne compte pas, et le libellé de la saisie le
+     * dit : c'est l'outil du contrôle, pas une surveillance de la machine entre
+     * deux contrôles. Le confondre ferait reculer d'un an une échéance que le
+     * règlement n'a pas reculée.
+     *
+     * `false` par défaut, et ce défaut est un choix : une machine dont on ne sait
+     * pas si elle est équipée retient la périodicité la plus exigeante. Annoncer
+     * un contrôle trop tôt fait perdre une heure ; trop tard expose à une
+     * sanction. Rien n'est stocké de ce qu'il change — l'échéance reste dérivée.
+     */
+    val detecteurFuite: Boolean = false,
     val modifieLe: Instant = Instant.EPOCH,
 ) {
 
@@ -123,3 +172,65 @@ data class GroupeMachines(
             else -> "${unites.size} unités intérieures"
         }
 }
+
+/**
+ * Les zones employées dans un parc, triées en français et sans les vides.
+ *
+ * **Dérivée, jamais stockée** : la liste des zones *est* l'ensemble des valeurs
+ * posées sur les machines, et une table à côté aurait pu contenir une zone que
+ * plus rien n'emploie — ou, pire, manquer celle qu'une restauration de
+ * sauvegarde vient d'apporter. Même raisonnement que le compte d'unités d'un
+ * groupe et que les années du registre des fluides.
+ *
+ * Le tri passe par un `Collator` français comme le carnet et le parc : « Étuve »
+ * n'est pas après « Zone 2 ».
+ */
+fun zonesDe(equipements: List<Equipement>): List<String> {
+    val collateur = Collator.getInstance(Locale.FRENCH)
+    return equipements
+        .map { it.zone.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .sortedWith { a, b -> collateur.compare(a, b) }
+}
+
+/**
+ * Le nom à proposer pour la copie d'une machine.
+ *
+ * « Vitrine 1 » donne « Vitrine 2 », « Vitrine 2 » donne « Vitrine 3 », et
+ * « Chambre froide » donne « Chambre froide 2 ». Le rang est **incrémenté
+ * jusqu'au premier libre**, de sorte que dupliquer trois fois la même vitrine
+ * produise 2, 3 puis 4 au lieu de buter trois fois sur le même doublon.
+ *
+ * Ce n'est pas une facilité de saisie, c'est la raison d'être de la
+ * duplication : un linéaire est fait de meubles identiques numérotés à la
+ * suite, et c'est ce qui fait la différence entre douze gestes et douze
+ * saisies complètes. Le nom reste **proposé et non imposé** — la boîte s'ouvre
+ * dessus et il se corrige, parce qu'un linéaire se nomme parfois par travée.
+ *
+ * Elle est pure, et c'est volontaire : le test du doublon est passé en lambda
+ * plutôt que lu en base, si bien que le périmètre — le parc d'un client pour un
+ * groupe, le groupe pour une unité — reste la décision de l'appelant, comme
+ * pour `DialogueIntitule`.
+ */
+fun nomDeCopie(nom: String, estPris: (String) -> Boolean): String {
+    val source = nom.trim()
+    // Le rang collé à la fin, s'il y en a un : « Vitrine 12 » se lit « Vitrine »
+    // et douze, pas « Vitrine 1 » et deux.
+    val rang = RANG_FINAL.find(source)
+    val racine = rang?.let { source.removeRange(it.range).trimEnd() } ?: source
+    val depart = rang?.groupValues?.get(1)?.toIntOrNull() ?: 1
+    // Borné : un nom déjà pris cent fois est le signe qu'on cherche autre chose,
+    // et une boucle sans fin sur un prédicat toujours vrai serait pire qu'un
+    // doublon que l'utilisateur voit et corrige.
+    for (suivant in (depart + 1)..(depart + ESSAIS_MAXIMUM)) {
+        val candidat = if (racine.isEmpty()) "$suivant" else "$racine $suivant"
+        if (!estPris(candidat)) return candidat
+    }
+    return if (racine.isEmpty()) source else "$racine ${depart + 1}"
+}
+
+/** « Vitrine 2 », « Travée 12 » : un nombre en fin de nom, séparé ou non. */
+private val RANG_FINAL = Regex("""\s*(\d+)$""")
+
+private const val ESSAIS_MAXIMUM = 100

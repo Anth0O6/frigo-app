@@ -77,6 +77,11 @@ android {
 
     buildFeatures {
         compose = true
+
+        // Pour `BuildConfig.VERSION_NAME`, que l'écran de démarrage affiche :
+        // une APK de test s'identifie ainsi sans aller la chercher dans les
+        // paramètres du téléphone. AGP 8 ne le génère plus sans le demander.
+        buildConfig = true
     }
 
     testOptions {
@@ -111,6 +116,12 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+
+    // Le rappel quotidien des factures échues : voir `RappelsFactures`.
+    implementation(libs.androidx.work.runtime)
+    // La lecture des devis fournisseurs : reconnaissance de caractères sur
+    // l'appareil, le modèle embarqué dans l'APK plutôt que téléchargé.
+    implementation(libs.mlkit.text.recognition)
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

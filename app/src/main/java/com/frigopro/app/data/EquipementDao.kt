@@ -5,15 +5,17 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import java.time.Instant
 
 /**
  * Accès SQL au parc de machines et à leurs photos.
  *
  * Les photos sont servies par ce DAO plutôt que par un DAO à elles : une photo
  * n'a aucune vie en dehors de sa machine, et surtout supprimer une machine doit
- * effacer ses photos, détacher ses interventions et disparaître **d'un bloc**.
- * Trois tables touchées, donc, comme [TypeInterventionDao] en touche deux, et
- * pour la même raison : seul un DAO peut rendre l'enchaînement atomique.
+ * effacer ses photos, détacher ses interventions, emporter son plan de
+ * maintenance, détacher ses visites et disparaître **d'un bloc**. Cinq tables
+ * touchées, donc, comme [TypeInterventionDao] en touche deux, et pour la même
+ * raison : seul un DAO peut rendre l'enchaînement atomique.
  *
  * Les fichiers image, eux, ne sont pas du ressort de SQLite : c'est
  * [EquipementRepository] qui les efface après la transaction.
@@ -114,10 +116,83 @@ abstract class EquipementDao {
         unitesDe(id).forEach { unite ->
             detacher(unite.id)
             effacerPhotosDe(unite.id)
+            effacerPlanDe(unite.id)
+            detacherVisitesDe(unite.id)
             effacer(unite.id)
         }
         detacher(id)
         effacerPhotosDe(id)
+        effacerPlanDe(id)
+        detacherVisitesDe(id)
         effacer(id)
     }
+
+    /**
+     * Le plan de maintenance de la machine part avec elle.
+     *
+     * Une affectation n'existe que par sa machine — un contrat d'entretien sur
+     * un équipement qui n'est plus là ne veut rien dire —, et plus rien ne
+     * l'afficherait : `PlanMaintenance.echeances` écarte en silence une
+     * affectation dont la machine a disparu. Elle resterait donc en base et
+     * repartirait dans chaque archive de sauvegarde sans qu'aucun écran ne
+     * puisse la montrer ni l'effacer. C'est le même raisonnement que pour les
+     * photos, un rang au-dessus.
+     *
+     * Ces deux instructions vivent ici plutôt que dans [MaintenanceDao] pour
+     * une raison et une seule : seul un `@Transaction` d'un même DAO est
+     * atomique, et une machine effacée dont le plan survivrait serait
+     * exactement l'incohérence que ce DAO existe pour empêcher.
+     */
+    @Query("DELETE FROM affectations_gamme WHERE equipementId = :id")
+    abstract suspend fun effacerPlanDe(id: String)
+
+    /**
+     * Les visites, elles, sont **gardées, lien coupé**.
+     *
+     * C'est le partage de la suppression d'un client, et il compte autant ici :
+     * une ligne du journal est la preuve qu'une maintenance contractuelle a eu
+     * lieu, et l'effacer parce que quelqu'un range son inventaire reviendrait à
+     * perdre ce qu'un contrôle vient chercher. Elle garde le nom de la machine,
+     * recopié sur elle, et se relit donc entière.
+     */
+    @Query("UPDATE releves_gamme SET equipementId = NULL WHERE equipementId = :id")
+    abstract suspend fun detacherVisitesDe(id: String)
+
+    /**
+     * Range une sélection de machines dans une zone, **d'un bloc**.
+     *
+     * C'est le geste « ces douze meubles-là » : ranger un parc déjà saisi ne se
+     * fait pas en ouvrant trois cents fois la fiche de chaque machine. Une seule
+     * transaction, parce qu'une sélection rangée à moitié — sept meubles en
+     * « linéaire surgelés », cinq restés « Sans zone » — ne se verrait qu'à
+     * l'Entretien, en découvrant un linéaire coupé en deux.
+     *
+     * Le nom est celui du métier et non celui du SQL : on **range** une machine
+     * dans une zone. Le nettoyage de la saisie est l'affaire du dépôt.
+     *
+     * Elle découpe la liste en paquets plutôt que de lier tous les identifiants
+     * d'un coup : SQLite refuse plus de 999 paramètres par requête sur les
+     * versions livrées avec `minSdk 26`, et un site de mille machines n'est pas
+     * une hypothèse d'école. Le `@Transaction` garde l'ensemble atomique malgré le
+     * découpage.
+     */
+    @Transaction
+    open suspend fun ranger(ids: List<String>, zone: String, le: Instant) {
+        ids.chunked(PAQUET_SQL).forEach { paquet -> rangerPaquet(paquet, zone, le) }
+    }
+
+    /** Un paquet de [ranger] : une requête, sous la limite de paramètres. */
+    @Query("UPDATE equipements SET zone = :zone, modifieLe = :le WHERE id IN (:ids)")
+    abstract suspend fun rangerPaquet(ids: List<String>, zone: String, le: Instant)
 }
+
+/**
+ * Le nombre d'identifiants liés par requête dans un `IN (…)`.
+ *
+ * SQLite plafonne les paramètres d'une requête à 999 jusqu'à sa version 3.32,
+ * plus récente que celle des appareils couverts par `minSdk 26`. 900 laisse la
+ * place aux quelques paramètres qui accompagnent la liste — la zone, l'horodatage,
+ * la gamme —, et une requête qui dépasserait ne se verrait qu'en production, sur
+ * le plus gros site.
+ */
+internal const val PAQUET_SQL = 900

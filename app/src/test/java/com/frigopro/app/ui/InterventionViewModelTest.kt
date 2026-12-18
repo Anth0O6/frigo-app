@@ -4,14 +4,20 @@ import com.frigopro.app.data.CHECKLIST_INITIALE
 import com.frigopro.app.data.CategoriePhoto
 import com.frigopro.app.data.ClientRepository
 import com.frigopro.app.data.EquipementRepository
+import com.frigopro.app.data.FactureRepository
+import com.frigopro.app.data.FauxFactureDao
 import com.frigopro.app.data.FauxClientDao
 import com.frigopro.app.data.FauxEquipementDao
 import com.frigopro.app.data.FauxInterventionDao
+import com.frigopro.app.data.FauxMaterielDao
 import com.frigopro.app.data.FauxParametresDao
 import com.frigopro.app.data.FauxRangementPhotos
 import com.frigopro.app.data.FauxSuiviDao
 import com.frigopro.app.data.Intervention
 import com.frigopro.app.data.InterventionRepository
+import com.frigopro.app.data.Article
+import com.frigopro.app.data.LieuStock
+import com.frigopro.app.data.MaterielRepository
 import com.frigopro.app.data.FauxVerificationFluideDao
 import com.frigopro.app.data.ParametresRepository
 import com.frigopro.app.data.VerificationFluideRepository
@@ -53,6 +59,7 @@ class InterventionViewModelTest {
     private val daoClients = FauxClientDao()
     private val daoParametres = FauxParametresDao()
     private val daoVerifications = FauxVerificationFluideDao()
+    private val daoMateriel = FauxMaterielDao()
     private val stockage = FauxRangementPhotos()
 
     @After
@@ -151,6 +158,47 @@ class InterventionViewModelTest {
         assertEquals(StatutIntervention.EN_COURS, ligne.statut)
     }
 
+    /**
+     * Le geste de l'accueil : un appui, et le travail a commencé.
+     *
+     * Il demandait trois appuis — ouvrir la fiche, trouver le chronomètre dans le
+     * volet des relevés, le lancer — et c'est le geste le plus fréquent de la
+     * journée. Il passe par le même chemin que le chronomètre du volet, si bien
+     * qu'un seul endroit décide que le travail a commencé.
+     */
+    @Test
+    fun `demarrer depuis l'accueil ouvre, met en cours et lance le chrono`() = runTest {
+        daoInterventions.enregistrer(INTERVENTION)
+        val viewModel = creerViewModel()
+
+        viewModel.onDemarrer(INTERVENTION)
+        advanceUntilIdle()
+
+        assertEquals(INTERVENTION.id, viewModel.ouverte.value)
+        val ligne = daoInterventions.contenu.single()
+        assertTrue(ligne.chrono.enMarche)
+        assertEquals(StatutIntervention.EN_COURS, ligne.statut)
+    }
+
+    /**
+     * `basculerChrono` est une bascule, et le doigt qui insiste sur une carte ne
+     * veut jamais arrêter le temps qu'il vient de lancer. Sans ce garde-fou, deux
+     * appuis rapides sur « Démarrer » auraient remis l'intervention en pause en
+     * laissant croire qu'elle tournait.
+     */
+    @Test
+    fun `demarrer deux fois ne met pas en pause`() = runTest {
+        daoInterventions.enregistrer(INTERVENTION)
+        val viewModel = creerViewModel()
+
+        viewModel.onDemarrer(INTERVENTION)
+        advanceUntilIdle()
+        viewModel.onDemarrer(daoInterventions.contenu.single())
+        advanceUntilIdle()
+
+        assertTrue(daoInterventions.contenu.single().chrono.enMarche)
+    }
+
     @Test
     fun `basculer une seconde fois met en pause`() = runTest {
         daoInterventions.enregistrer(INTERVENTION)
@@ -211,6 +259,44 @@ class InterventionViewModelTest {
         advanceUntilIdle()
 
         assertEquals(premier, daoInterventions.contenu.single().numero)
+    }
+
+    /**
+     * « Terminer » et la pastille d'une intervention en cours mènent au volet
+     * Rapport, où l'on clôture : ouvrir sur la fiche aurait laissé chercher le
+     * geste, et terminer à la place de l'utilisateur aurait clos sans signature.
+     * L'ouverture elle-même n'écrit rien.
+     */
+    @Test
+    fun `ouvrir sur le rapport y mene sans rien cloturer`() = runTest {
+        val enCours = INTERVENTION.copy(statut = StatutIntervention.EN_COURS)
+        daoInterventions.enregistrer(enCours)
+        val viewModel = creerViewModel()
+
+        viewModel.onOuvrirSur(enCours, OngletIntervention.RAPPORT)
+        advanceUntilIdle()
+
+        assertEquals(OngletIntervention.RAPPORT, viewModel.onglet.value)
+        assertEquals(enCours.id, viewModel.ouverte.value)
+        val ligne = daoInterventions.contenu.single()
+        assertEquals("rien n'est clos d'un appui", StatutIntervention.EN_COURS, ligne.statut)
+        assertEquals("", ligne.numero)
+    }
+
+    /** La confirmation de suppression nomme ce qui sort du registre, à sa date. */
+    @Test
+    fun `un mouvement se nomme par sa masse, son fluide, son sens et la date de l'intervention`() {
+        val mouvement = com.frigopro.app.data.MouvementFluide(
+            interventionId = INTERVENTION.id,
+            fluide = "R-449A",
+            sens = SensFluide.AJOUT,
+            masseKg = 1.2,
+        )
+
+        assertEquals(
+            "1,2 kg de R-449A ajouté le 12/03",
+            libelleMouvement(mouvement, LocalDate.of(2026, 3, 12)),
+        )
     }
 
     // — Relevés ————————————————————————————————————————————————————————————
@@ -340,6 +426,56 @@ class InterventionViewModelTest {
         assertNull(daoInterventions.contenu.single().signeeLe)
     }
 
+    @Test
+    fun `une piece prise au camion emporte son prix d'achat et sort du stock`() = runTest {
+        daoInterventions.enregistrer(INTERVENTION)
+        val materiel = MaterielRepository(daoMateriel)
+        val article = materiel.enregistrerArticle(
+            Article(designation = "Détendeur TEV", reference = "TX3", prixAchat = 42.0),
+        )
+        materiel.definirStock(article.id, LieuStock.CAMION, quantite = 5.0, minimum = 2.0)
+        val viewModel = ouvrir()
+
+        viewModel.onAjouterPiece(
+            PosePiece(
+                designation = article.designation,
+                reference = article.reference,
+                quantite = 2.0,
+                articleId = article.id,
+                prixAchat = article.prixAchat,
+            ),
+        )
+        advanceUntilIdle()
+
+        // Le prix est **sur la ligne** : une intervention de mars reste
+        // chiffrable en mars, même si le tarif du magasin a bougé depuis.
+        val posee = daoSuivi.contenuPieces.single()
+        assertEquals(42.0, posee.prixAchat, 0.001)
+        assertEquals(2.0, posee.quantite, 0.001)
+
+        // Et le camion en a deux de moins : un mouvement, pas une écriture
+        // absolue, pour rester juste si l'écran montrait un compte périmé.
+        val stock = daoMateriel.contenuStocks.single { it.articleId == article.id }
+        assertEquals(3.0, stock.quantite, 0.001)
+    }
+
+    @Test
+    fun `une piece saisie a la main ne touche aucun stock`() = runTest {
+        daoInterventions.enregistrer(INTERVENTION)
+        val materiel = MaterielRepository(daoMateriel)
+        val article = materiel.enregistrerArticle(Article(designation = "Détendeur TEV"))
+        materiel.definirStock(article.id, LieuStock.CAMION, quantite = 5.0, minimum = 0.0)
+        val viewModel = ouvrir()
+
+        // Achetée en route chez un grossiste : elle n'est pas au magasin, et
+        // le compte-rendu doit quand même pouvoir la dire.
+        viewModel.onAjouterPiece(PosePiece(designation = "Joint torique", quantite = 4.0))
+        advanceUntilIdle()
+
+        assertEquals(0.0, daoSuivi.contenuPieces.single().prixAchat, 0.001)
+        assertEquals(5.0, daoMateriel.contenuStocks.single().quantite, 0.001)
+    }
+
     private fun TestScope.ouvrir(): InterventionViewModel {
         val viewModel = creerViewModel()
         viewModel.onOuvrir(INTERVENTION)
@@ -359,12 +495,18 @@ class InterventionViewModelTest {
             InterventionRepository(daoInterventions),
             SuiviRepository(daoSuivi, stockage),
             EquipementRepository(daoEquipements, stockage),
-            ClientRepository(daoClients),
+            ClientRepository(daoClients, stockage),
             ParametresRepository(daoParametres, stockage),
             VerificationFluideRepository(daoVerifications),
+            FactureRepository(FauxFactureDao()),
+            MaterielRepository(daoMateriel),
+            // Le PDF n'a rien à faire ici : ce qu'il dit s'éprouve dans
+            // `DocumentRapportTest`, et l'écrire demanderait un `Canvas`.
+            ProducteurPdf { null },
         )
         backgroundScope.launch(ordonnanceur) { viewModel.etat.collect { } }
         backgroundScope.launch(ordonnanceur) { viewModel.fluidesVerifies.collect { } }
+        backgroundScope.launch(ordonnanceur) { viewModel.magasin.collect { } }
         return viewModel
     }
 

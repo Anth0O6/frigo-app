@@ -168,13 +168,27 @@ class FauxSuiviDao(
 }
 
 /** Devis et lignes en mémoire. */
-class FauxDevisDao : DevisDao() {
+class FauxDevisDao(
+    /**
+     * Les factures, que le vrai DAO lit dans la même base pour savoir si un devis
+     * est figé. Facultatives : un test qui ne facture rien n'a pas à les fournir,
+     * et un devis y est alors toujours modifiable — ce qui est exact sans facture.
+     */
+    private val factures: FauxFactureDao? = null,
+) : DevisDao() {
 
     private val documents = MutableStateFlow<List<Devis>>(emptyList())
 
     private val lignes = MutableStateFlow<List<LigneDevis>>(emptyList())
 
     val contenu: List<Devis> get() = documents.value
+
+    /** Voir [ClientDao.detacherDevis] : le lien tombe, `clientNom` reste. */
+    fun detacherClient(clientId: String) {
+        documents.update { liste ->
+            liste.map { if (it.clientId == clientId) it.copy(clientId = null) else it }
+        }
+    }
 
     val contenuLignes: List<LigneDevis> get() = lignes.value
 
@@ -188,6 +202,10 @@ class FauxDevisDao : DevisDao() {
         documents.map { liste -> liste.firstOrNull { it.id == id } }
 
     override suspend fun tous(): List<Devis> = documents.value
+
+    /** Le `EXISTS` du vrai DAO : une facture, quel qu'en soit le statut. */
+    override suspend fun estFacture(devisId: String): Boolean =
+        factures?.contenu?.any { it.devisId == devisId } ?: false
 
     override suspend fun enregistrer(devis: Devis) {
         documents.update { liste -> liste.filterNot { it.id == devis.id } + devis }
@@ -360,6 +378,32 @@ class FauxPrestationDao : PrestationDao {
 
     override suspend fun effacer(id: String) {
         lignes.update { liste -> liste.filterNot { it.id == id } }
+    }
+
+    private val lesPaliers = MutableStateFlow<List<PalierPrestation>>(emptyList())
+
+    val contenuPaliers: List<PalierPrestation> get() = lesPaliers.value
+
+    override fun observerPaliers(): Flow<List<PalierPrestation>> =
+        lesPaliers.map { liste -> liste.sortedBy { it.aPartirDe } }
+
+    override suspend fun tousLesPaliers(): List<PalierPrestation> = lesPaliers.value
+
+    override suspend fun enregistrerPalier(palier: PalierPrestation) {
+        lesPaliers.update { liste -> liste.filterNot { it.id == palier.id } + palier }
+    }
+
+    override suspend fun enregistrerPaliers(paliers: List<PalierPrestation>) {
+        val identifiants = paliers.map { it.id }.toSet()
+        lesPaliers.update { liste -> liste.filterNot { it.id in identifiants } + paliers }
+    }
+
+    override suspend fun effacerPalier(id: String) {
+        lesPaliers.update { liste -> liste.filterNot { it.id == id } }
+    }
+
+    override suspend fun effacerPaliersDe(prestationId: String) {
+        lesPaliers.update { liste -> liste.filterNot { it.prestationId == prestationId } }
     }
 }
 

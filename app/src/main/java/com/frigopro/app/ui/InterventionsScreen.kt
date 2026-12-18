@@ -1,51 +1,32 @@
 package com.frigopro.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -59,101 +40,21 @@ import com.frigopro.app.ui.composants.MargeEcran
 import com.frigopro.app.ui.composants.Puce
 import com.frigopro.app.ui.theme.AValider
 import com.frigopro.app.ui.theme.Planifie
-import com.frigopro.app.ui.theme.FrigoProTheme
 import com.frigopro.app.ui.theme.StyleChiffre
 import com.frigopro.app.ui.theme.StyleChiffrePetit
-import com.frigopro.app.ui.theme.StyleSection
 import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalTime
-
-/**
- * La tournée du jour, avec son état.
- *
- * Elle héberge aussi l'écran d'une intervention : ouvrir une intervention
- * remplace la liste plutôt que de l'empiler, comme la fiche machine remplace
- * le carnet. Une seule profondeur, et donc toujours pas de graphe de
- * navigation.
- */
-@Composable
-fun InterventionsRoute(
-    /** Chiffrer depuis une intervention : la coquille seule sait changer d'onglet. */
-    onAllerAuxDevis: () -> Unit,
-    modifier: Modifier = Modifier,
-    viewModel: InterventionsViewModel = viewModel(factory = InterventionsViewModel.Factory),
-    detail: InterventionViewModel = viewModel(factory = InterventionViewModel.Factory),
-    devis: DevisViewModel = viewModel(factory = DevisViewModel.Factory),
-) {
-    val jour by viewModel.jour.collectAsStateWithLifecycle()
-    val lignes by viewModel.lignes.collectAsStateWithLifecycle()
-    val ouverte by detail.ouverte.collectAsStateWithLifecycle()
-    val semaineOuverte by viewModel.semaineOuverte.collectAsStateWithLifecycle()
-    val frise by viewModel.frise.collectAsStateWithLifecycle()
-    val semaine by viewModel.semaine.collectAsStateWithLifecycle()
-
-    BackHandler(enabled = semaineOuverte && ouverte == null) { viewModel.onFermerSemaine() }
-
-    // Un `when` plutôt que trois retours anticipés : le formulaire se pose **après**
-    // ce bloc et doit pouvoir recouvrir n'importe lequel des trois écrans. Avec des
-    // `return`, corriger l'heure depuis une intervention ouverte n'affichait rien —
-    // la feuille était bien là, mais on sortait de la fonction avant de la dessiner.
-    when {
-        ouverte != null -> InterventionRoute(
-            viewModel = detail,
-            onCreerDevis = {
-                devis.onNouveau(detail.etat.value?.client)
-                onAllerAuxDevis()
-            },
-            onModifierFiche = {
-                detail.etat.value?.intervention?.let(viewModel::onModifierIntervention)
-            },
-            modifier = modifier,
-        )
-
-        semaineOuverte -> EcranSemaine(
-            lundi = lundiDe(jour),
-            jourRetenu = jour,
-            interventions = semaine,
-            onJourRetenu = {
-                viewModel.onJourChoisi(it)
-                viewModel.onFermerSemaine()
-            },
-            onSemainePrecedente = viewModel::onSemainePrecedente,
-            onSemaineSuivante = viewModel::onSemaineSuivante,
-            onOuvrir = detail::onOuvrir,
-            onModifier = viewModel::onModifierIntervention,
-            modifier = modifier,
-        )
-
-        else -> InterventionsScreen(
-            jour = jour,
-            lignes = lignes,
-            onJourPrecedent = viewModel::onJourPrecedent,
-            onJourSuivant = viewModel::onJourSuivant,
-            onJourChoisi = viewModel::onJourChoisi,
-            onNouvelleIntervention = viewModel::onNouvelleIntervention,
-            onOuvrirSemaine = viewModel::onOuvrirSemaine,
-            onOuvrirIntervention = detail::onOuvrir,
-            onModifierIntervention = viewModel::onModifierIntervention,
-            onChangerStatut = viewModel::onChangerStatut,
-            frise = frise,
-            onBasculerVue = viewModel::onBasculerVue,
-            actions = { MenuSauvegarde() },
-            modifier = modifier,
-        )
-    }
-
-    FeuilleFormulaireIntervention(viewModel)
-}
 
 /**
  * La feuille de saisie d'une intervention, où qu'on l'ouvre.
  *
  * Elle est un composable à part plutôt qu'un bloc recopié dans chaque route qui
- * la montre : l'accueil et le planning l'ouvrent tous les deux — `viewModel()`
- * leur rend la même instance, donc le même formulaire — et deux copies de ces
- * cinq flux auraient divergé au premier champ ajouté. Elle ne dessine rien tant
- * qu'aucune saisie n'est en cours.
+ * la montre, et elle n'est posée **qu'une fois, par la coquille**, au-dessus de
+ * tous les onglets : « Aujourd'hui » l'ouvre pour créer ou corriger, le Planning
+ * pour corriger un créneau depuis la semaine, la vue Devis pour planifier un
+ * devis accepté — `viewModel()` leur rend la même instance, donc le même
+ * formulaire —, et deux copies de ces cinq flux auraient divergé au premier
+ * champ ajouté. Elle ne dessine rien tant qu'aucune saisie n'est en cours.
  */
 @Composable
 fun FeuilleFormulaireIntervention(
@@ -188,185 +89,14 @@ fun FeuilleFormulaireIntervention(
     }
 }
 
-/**
- * La tournée d'une journée.
+/*
+ * Les morceaux d'une journée, partagés par « Aujourd'hui » (`EcranAujourdhui`).
  *
- * Trois choses la structurent, dans cet ordre : où l'on en est (le bandeau de
- * chiffres), ce qui vient maintenant (l'intervention en cours, dépliée), et ce
- * qui suit (les autres, en une ligne chacune). Un technicien consulte cet
- * écran vingt fois par jour et n'y cherche jamais qu'une chose : la suivante.
+ * Ce fichier portait l'écran de la vue « Jour » et la route de la Tournée ; les
+ * deux ont été fondus dans « Aujourd'hui », et il ne garde que ce qui dessine
+ * une journée — les pastilles de la semaine, le bandeau de chiffres, les lignes
+ * et la pastille de statut —, plus la feuille de saisie, que la coquille pose.
  */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun InterventionsScreen(
-    jour: LocalDate,
-    lignes: List<LigneTournee>,
-    onJourPrecedent: () -> Unit,
-    onJourSuivant: () -> Unit,
-    onJourChoisi: (LocalDate) -> Unit,
-    onNouvelleIntervention: () -> Unit,
-    onOuvrirSemaine: () -> Unit,
-    onOuvrirIntervention: (Intervention) -> Unit,
-    onModifierIntervention: (Intervention) -> Unit,
-    onChangerStatut: (Intervention) -> Unit,
-    /** La journée en frise horaire plutôt qu'en liste. */
-    frise: Boolean,
-    onBasculerVue: () -> Unit,
-    modifier: Modifier = Modifier,
-    /** Posé dans la barre du haut : la sauvegarde s'y branche sans que l'écran la connaisse. */
-    actions: @Composable RowScope.() -> Unit = {},
-) {
-    var selecteurOuvert by remember { mutableStateOf(false) }
-
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        // La barre d'onglets, sous cet écran, pose déjà la marge du bas.
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onNouvelleIntervention,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) {
-                Icon(imageVector = Icons.Filled.Add, contentDescription = "Ajouter une intervention")
-            }
-        },
-    ) { marges ->
-        Column(modifier = Modifier.padding(marges)) {
-            EnTeteTournee(
-                jour = jour,
-                onJourPrecedent = onJourPrecedent,
-                onJourSuivant = onJourSuivant,
-                onOuvrirSelecteur = { selecteurOuvert = true },
-                onOuvrirSemaine = onOuvrirSemaine,
-                actions = actions,
-            )
-            PastillesSemaine(jour = jour, onJourChoisi = onJourChoisi)
-            BasculeVue(frise = frise, onBasculerVue = onBasculerVue)
-            BandeauJournee(lignes = lignes)
-            if (frise) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = MargeEcran),
-                ) {
-                    if (lignes.isEmpty()) {
-                        JourneeVide()
-                    } else {
-                        FriseHoraire(
-                            lignes = lignes,
-                            // Le trait de l'heure courante n'a de sens que sur
-                            // aujourd'hui : ailleurs il désignerait un instant
-                            // qui n'appartient pas à la journée affichée.
-                            maintenant = if (jour == LocalDate.now()) LocalTime.now() else null,
-                            onOuvrir = onOuvrirIntervention,
-                        )
-                    }
-                    // De quoi faire passer le dernier créneau au-dessus du bouton.
-                    EspaceVertical(96)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = MargeEcran,
-                        end = MargeEcran,
-                        top = 4.dp,
-                        // De quoi faire passer la dernière carte au-dessus du bouton.
-                        bottom = 96.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (lignes.isEmpty()) {
-                        item { JourneeVide() }
-                    }
-                    items(items = lignes, key = { it.intervention.id }) { ligne ->
-                        if (ligne.intervention.statut == StatutIntervention.EN_COURS) {
-                            CarteEnCours(
-                                ligne = ligne,
-                                onOuvrir = { onOuvrirIntervention(ligne.intervention) },
-                                onModifier = { onModifierIntervention(ligne.intervention) },
-                                onChangerStatut = { onChangerStatut(ligne.intervention) },
-                            )
-                        } else {
-                            LigneCompacte(
-                                ligne = ligne,
-                                onOuvrir = { onOuvrirIntervention(ligne.intervention) },
-                                onModifier = { onModifierIntervention(ligne.intervention) },
-                                onChangerStatut = { onChangerStatut(ligne.intervention) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (selecteurOuvert) {
-        SelecteurDate(
-            date = jour,
-            onDateChoisie = {
-                onJourChoisi(it)
-                selecteurOuvert = false
-            },
-            onFermer = { selecteurOuvert = false },
-        )
-    }
-}
-
-@Composable
-private fun EnTeteTournee(
-    jour: LocalDate,
-    onJourPrecedent: () -> Unit,
-    onJourSuivant: () -> Unit,
-    onOuvrirSelecteur: () -> Unit,
-    onOuvrirSemaine: () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = MargeEcran, end = MargeEcran, top = 8.dp, bottom = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onOuvrirSelecteur),
-        ) {
-            Text(
-                text = libelleDate(jour).uppercase(),
-                style = StyleSection,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = titreJour(jour),
-                style = MaterialTheme.typography.displaySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        BoutonCarre(
-            icone = Icons.AutoMirrored.Filled.ArrowBack,
-            description = "Jour précédent",
-            onClick = onJourPrecedent,
-        )
-        BoutonCarre(
-            icone = Icons.AutoMirrored.Filled.ArrowForward,
-            description = "Jour suivant",
-            onClick = onJourSuivant,
-        )
-        BoutonCarre(
-            icone = Icons.Filled.CalendarMonth,
-            description = "Voir la semaine",
-            onClick = onOuvrirSemaine,
-        )
-        actions()
-    }
-}
 
 /**
  * Les sept jours de la semaine, en pastilles.
@@ -377,7 +107,7 @@ private fun EnTeteTournee(
  * semaine sans passer par le sélecteur.
  */
 @Composable
-private fun PastillesSemaine(jour: LocalDate, onJourChoisi: (LocalDate) -> Unit) {
+internal fun PastillesSemaine(jour: LocalDate, onJourChoisi: (LocalDate) -> Unit) {
     val lundi = lundiDe(jour)
     Row(
         modifier = Modifier
@@ -431,43 +161,6 @@ private fun PastillesSemaine(jour: LocalDate, onJourChoisi: (LocalDate) -> Unit)
 
 private const val JOURS_SEMAINE = 7
 
-/** La bascule frise / liste : deux mots, celui qui est actif en plein. */
-@Composable
-private fun BasculeVue(frise: Boolean, onBasculerVue: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .padding(horizontal = MargeEcran)
-            .padding(bottom = 14.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Row(modifier = Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            OngletVue(texte = "Frise", actif = frise, onClick = { if (!frise) onBasculerVue() })
-            OngletVue(texte = "Liste", actif = !frise, onClick = { if (frise) onBasculerVue() })
-        }
-    }
-}
-
-@Composable
-private fun OngletVue(texte: String, actif: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = if (actif) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
-        onClick = onClick,
-    ) {
-        Text(
-            text = texte,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (actif) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-        )
-    }
-}
-
 /**
  * Le bandeau de chiffres : ce qui est fait, le temps saisi, les urgences.
  *
@@ -476,7 +169,7 @@ private fun OngletVue(texte: String, actif: Boolean, onClick: () -> Unit) {
  * chrono, ou qu'une journée à rallonge n'a été facturée qu'à moitié.
  */
 @Composable
-private fun BandeauJournee(lignes: List<LigneTournee>) {
+internal fun BandeauJournee(lignes: List<LigneTournee>) {
     if (lignes.isEmpty()) return
 
     val terminees = lignes.count { it.intervention.statut == StatutIntervention.TERMINEE }
@@ -544,9 +237,14 @@ private fun SeparateurVertical() {
  * C'est la seule carte de la liste qui porte des boutons : celle qu'on est en
  * train de faire est la seule sur laquelle on agit sans réfléchir — terminer,
  * appeler, y aller. Les autres se contentent d'attendre.
+ *
+ * « Terminer » **ouvre le volet Rapport** et ne termine rien d'un appui : il
+ * écrivait le statut seul, sans arrêter le temps ni attribuer la référence du
+ * compte-rendu. Sur le Rapport on fait signer, puis on clôture — le seul chemin
+ * vers « terminé ». Voir [GesteStatut].
  */
 @Composable
-private fun CarteEnCours(
+internal fun CarteEnCours(
     ligne: LigneTournee,
     onOuvrir: () -> Unit,
     onModifier: () -> Unit,
@@ -635,11 +333,12 @@ private fun CarteEnCours(
  * Une intervention qui attend, ou qui est faite.
  *
  * Une ligne, une heure, un nom : de quoi balayer la journée du pouce. La
- * pastille de droite change le statut sans ouvrir quoi que ce soit — c'est le
- * geste qu'on fait en remontant dans la camionnette.
+ * pastille de droite démarre une intervention planifiée sans rien ouvrir — c'est
+ * le geste qu'on fait en descendant de la camionnette —, et mène au compte-rendu
+ * de toutes les autres. Voir [GesteStatut].
  */
 @Composable
-private fun LigneCompacte(
+internal fun LigneCompacte(
     ligne: LigneTournee,
     onOuvrir: () -> Unit,
     onModifier: () -> Unit,
@@ -693,16 +392,30 @@ private fun LigneCompacte(
                 couleur = MaterialTheme.colorScheme.onSurfaceVariant,
                 fond = androidx.compose.ui.graphics.Color.Transparent,
             )
-            PastilleStatut(terminee = terminee, onClick = onChangerStatut)
+            PastilleStatut(statut = intervention.statut, onClick = onChangerStatut)
         }
     }
 }
 
-/** Le rond qu'on touche pour avancer : vide à faire, coché terminé. */
+/**
+ * Le rond qu'on touche pour avancer : vide à faire, coché terminé.
+ *
+ * Sa description dit ce que l'appui **fait**, et non l'état qu'il montre :
+ * c'est elle que lit un lecteur d'écran, et « terminée » sur un rond qui ouvre
+ * le compte-rendu promettrait un autre geste que celui qui se produit.
+ */
 @Composable
-private fun PastilleStatut(terminee: Boolean, onClick: () -> Unit) {
+private fun PastilleStatut(statut: StatutIntervention, onClick: () -> Unit) {
+    val terminee = statut == StatutIntervention.TERMINEE
+    val description = when (gesteStatut(statut)) {
+        GesteStatut.DEMARRER -> "Démarrer l'intervention"
+        GesteStatut.CLOTURER -> "Ouvrir le compte-rendu pour clôturer"
+        GesteStatut.VOIR_RAPPORT -> "Voir le compte-rendu"
+    }
     Surface(
-        modifier = Modifier.size(40.dp),
+        modifier = Modifier
+            .size(40.dp)
+            .semantics { contentDescription = description },
         shape = MaterialTheme.shapes.extraLarge,
         color = androidx.compose.ui.graphics.Color.Transparent,
         onClick = onClick,
@@ -711,7 +424,7 @@ private fun PastilleStatut(terminee: Boolean, onClick: () -> Unit) {
             if (terminee) {
                 Icon(
                     imageVector = Icons.Filled.Check,
-                    contentDescription = "Rouvrir l'intervention",
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
             } else {
@@ -730,7 +443,7 @@ private fun PastilleStatut(terminee: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun JourneeVide() {
+internal fun JourneeVide() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -756,50 +469,3 @@ private fun sousTitre(intervention: Intervention): String = listOf(
     intervention.equipementNom.ifBlank { intervention.typeLibelle },
     intervention.ville,
 ).filter { it.isNotBlank() }.joinToString(" · ")
-
-@Preview
-@Composable
-private fun ApercuTournee() {
-    FrigoProTheme(sombre = true) {
-        InterventionsScreen(
-            jour = LocalDate.of(2026, 5, 14),
-            lignes = listOf(
-                LigneTournee(
-                    intervention = Intervention(
-                        id = "1",
-                        date = LocalDate.of(2026, 5, 14),
-                        heure = LocalTime.of(8, 0),
-                        client = "Boucherie Martel",
-                        ville = "Vitry-sur-Seine",
-                        typeLibelle = "Dépannage",
-                        equipementNom = "Chambre froide positive",
-                        statut = StatutIntervention.EN_COURS,
-                        urgente = true,
-                    ),
-                    client = null,
-                ),
-                LigneTournee(
-                    intervention = Intervention(
-                        id = "2",
-                        date = LocalDate.of(2026, 5, 14),
-                        heure = LocalTime.of(10, 30),
-                        client = "SCI Le Vallon",
-                        ville = "Ivry",
-                        typeLibelle = "Entretien PAC",
-                    ),
-                    client = null,
-                ),
-            ),
-            onJourPrecedent = {},
-            onJourSuivant = {},
-            onJourChoisi = {},
-            onNouvelleIntervention = {},
-            onOuvrirSemaine = {},
-            onOuvrirIntervention = {},
-            onModifierIntervention = {},
-            onChangerStatut = {},
-            frise = true,
-            onBasculerVue = {},
-        )
-    }
-}

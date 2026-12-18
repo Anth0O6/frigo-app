@@ -1,6 +1,7 @@
 package com.frigopro.app.ui
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,8 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -33,22 +37,81 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.frigopro.app.data.PalierPrestation
 import com.frigopro.app.data.Parametres
 import com.frigopro.app.data.Prestation
 import com.frigopro.app.data.TypeIntervention
+import com.frigopro.app.ui.composants.Carte
+import com.frigopro.app.ui.composants.MargeEcran
 import com.frigopro.app.ui.theme.FrigoProTheme
 
-/** Point d'entrée de l'onglet, branché sur le [ReglagesViewModel]. */
+/**
+ * Les pages des Réglages, et l'ordre dans lequel on les ouvre.
+ *
+ * L'onglet était **six sections déroulées l'une sous l'autre**, ce qui en faisait
+ * le plus long écran de l'application : pour changer un taux horaire il fallait
+ * faire défiler le technicien, le thème, l'entreprise et le déplacement, et le
+ * bouton flottant posé par-dessus n'ajoutait qu'un type d'intervention. Un
+ * sommaire répond mieux à la question qu'on se pose en ouvrant cet onglet, qui
+ * n'est jamais « que peut-on régler ? » mais « où se règle *ceci* ? ».
+ *
+ * **La sauvegarde vient en tête**, et c'est une correction : elle fermait la
+ * marche, au motif qu'on l'ouvre rarement, alors qu'elle est le seul filet contre
+ * un téléphone perdu — et que sa ligne dit maintenant depuis quand rien n'a été
+ * sauvé, ce qui ne sert qu'à condition d'être lu. Suit l'ordre de ce qu'on
+ * remplit d'abord : qui je suis, quelle entreprise je suis, ce que je facture,
+ * comment je me déplace, ce que je vends ; puis ce qu'on règle une fois
+ * (l'affichage, les types), et le registre, qui sort un document.
+ *
+ * Les **gammes de maintenance** en sont parties : elles se décrivent désormais à
+ * l'Entretien du Planning, à côté de ce qu'elles doivent (voir `EcranGammes`).
+ * Elles étaient ici pour la raison qui y garde le catalogue — on les décrit une
+ * fois —, mais la maintenance se trouvait alors éclatée entre trois onglets.
+ */
+enum class PageReglages(val titre: String) {
+    SAUVEGARDE("Sauvegarde"),
+    TECHNICIEN("Technicien"),
+    ENTREPRISE("Mon entreprise"),
+    TARIFS("Tarifs et paiement"),
+    DEPLACEMENT("Déplacement"),
+    CATALOGUE("Catalogue des prestations"),
+    AFFICHAGE("Affichage"),
+    TYPES("Types d'intervention"),
+    REGISTRE("Registre des fluides"),
+}
+
+/**
+ * Les Réglages, branchés sur le [ReglagesViewModel].
+ *
+ * Ils ne sont plus un onglet : la roue crantée d'« Aujourd'hui » les ouvre **en
+ * plein écran**, par-dessus la barre du bas, et le retour ramène là d'où l'on
+ * venait. On les ouvre rarement, et la place qu'ils tenaient dans la barre est
+ * allée au Planning.
+ */
 @Composable
 fun ReglagesRoute(
+    /**
+     * La page ouverte, `null` pour le sommaire.
+     *
+     * Tenue par la coquille et non ici, parce que l'accueil doit pouvoir la
+     * désigner : son bandeau « à régler » mène droit à la page concernée, et un
+     * état posé dans cette route aurait été hors de sa portée. C'est le même
+     * motif que la vue de l'Atelier.
+     */
+    page: PageReglages?,
+    onPage: (PageReglages?) -> Unit,
+    /** Refermer les Réglages : le bouton de retour du sommaire. */
+    onFermer: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ReglagesViewModel = viewModel(factory = ReglagesViewModel.Factory),
 ) {
@@ -56,6 +119,11 @@ fun ReglagesRoute(
     val dialogue by viewModel.dialogue.collectAsStateWithLifecycle()
     val parametres by viewModel.parametres.collectAsStateWithLifecycle()
     val prestations by viewModel.prestations.collectAsStateWithLifecycle()
+    val paliers by viewModel.paliers.collectAsStateWithLifecycle()
+    val anneesRegistre by viewModel.anneesRegistre.collectAsStateWithLifecycle()
+    val documentPret by viewModel.documentPret.collectAsStateWithLifecycle()
+    val echecExport by viewModel.echecExport.collectAsStateWithLifecycle()
+    val contexte = LocalContext.current
 
     // Le logo vient de la galerie : aucune permission, le sélecteur du système
     // ne nous donne accès qu'à l'image désignée. Même chemin que les photos de
@@ -64,7 +132,37 @@ fun ReglagesRoute(
         ActivityResultContracts.PickVisualMedia(),
     ) { source -> source?.let(viewModel::onLogoChoisi) }
 
+    // Le partage s'ouvre dès que le PDF est écrit, puis le ViewModel oublie le
+    // document : sans cet oubli, revenir sur l'onglet rouvrirait le sélecteur.
+    LaunchedEffect(documentPret) {
+        val fichier = documentPret ?: return@LaunchedEffect
+        contexte.envoyerDocument(
+            document = fichier,
+            objet = "Registre des fluides",
+            corps = "Registre des mouvements de fluides frigorigènes ci-joint.",
+        )
+        viewModel.onDocumentPartage()
+    }
+
+    if (echecExport) {
+        AlertDialog(
+            onDismissRequest = viewModel::onEchecVu,
+            title = { Text(text = "Export impossible") },
+            text = {
+                Text(
+                    text = "Le registre n'a pas pu être écrit. Il manque peut-être de la " +
+                        "place sur le téléphone : rien de ce qui est consigné n'est perdu, " +
+                        "et le document se refait à l'identique.",
+                )
+            },
+            confirmButton = { TextButton(onClick = viewModel::onEchecVu) { Text(text = "Fermer") } },
+        )
+    }
+
     ReglagesScreen(
+        page = page,
+        onPage = onPage,
+        onFermer = onFermer,
         types = types,
         parametres = parametres,
         onAjouterType = viewModel::onAjouterType,
@@ -76,7 +174,11 @@ fun ReglagesRoute(
         onTechnicien = viewModel::onTechnicien,
         onAttestation = viewModel::onAttestation,
         onTauxHoraire = viewModel::onTauxHoraire,
+        onCoutHoraireInterne = viewModel::onCoutHoraireInterne,
         onTauxTva = viewModel::onTauxTva,
+        onDelaiPaiement = viewModel::onDelaiPaiement,
+        onTauxPenalites = viewModel::onTauxPenalites,
+        onCoefficientMateriel = viewModel::onCoefficientMateriel,
         onEntreprise = viewModel::onEntreprise,
         onEntrepriseAdresse = viewModel::onEntrepriseAdresse,
         onEntrepriseTelephone = viewModel::onEntrepriseTelephone,
@@ -91,6 +193,15 @@ fun ReglagesRoute(
         prestations = prestations,
         onEnregistrerPrestation = viewModel::onEnregistrerPrestation,
         onSupprimerPrestation = viewModel::onSupprimerPrestation,
+        paliers = paliers,
+        onDefinirPalier = viewModel::onDefinirPalier,
+        onSupprimerPalier = viewModel::onSupprimerPalier,
+        chiffrage = ActionsChiffrage(
+            onCoutAchat = viewModel::onCoutAchat,
+            onSaisieTtc = viewModel::onSaisieTtc,
+            onTtcParLigne = viewModel::onTtcParLigne,
+            onSousTotaux = viewModel::onSousTotaux,
+        ),
         tarifDeplacement = ActionsTarifDeplacement(
             onAdresseDepart = viewModel::onAdresseDepart,
             onMode = viewModel::onModeDeplacement,
@@ -98,8 +209,16 @@ fun ReglagesRoute(
             onPrixHeure = viewModel::onPrixHeureTrajet,
             onMinimum = viewModel::onMinimumDeplacement,
             onRefacturerPeages = viewModel::onRefacturerPeages,
-            onCle = viewModel::onCleItineraire,
         ),
+        registre = ActionsRegistre(
+            annees = anneesRegistre,
+            onExporter = viewModel::onExporterRegistre,
+            attestationRenseignee = parametres.attestation.isNotBlank(),
+        ),
+        // La sauvegarde tient ses propres lanceurs et son propre ViewModel :
+        // l'écran l'héberge sans la connaître, exactement comme la barre de la
+        // tournée le faisait avant elle.
+        sauvegarde = { SectionSauvegarde() },
         modifier = modifier,
     )
 
@@ -141,10 +260,12 @@ fun ReglagesRoute(
 
 private const val MESSAGE_TYPE_EXISTANT = "Ce type existe déjà."
 
-/** Écran sans état : pour l'instant, la seule liste des types d'intervention. */
+/** Écran sans état : le sommaire, ou la page ouverte. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReglagesScreen(
+    page: PageReglages?,
+    onPage: (PageReglages?) -> Unit,
     types: List<TypeIntervention>,
     parametres: Parametres,
     onAjouterType: () -> Unit,
@@ -156,7 +277,11 @@ fun ReglagesScreen(
     onTechnicien: (String) -> Unit,
     onAttestation: (String) -> Unit,
     onTauxHoraire: (Double) -> Unit,
+    onCoutHoraireInterne: (Double) -> Unit,
     onTauxTva: (Double) -> Unit,
+    onDelaiPaiement: (Int) -> Unit,
+    onTauxPenalites: (Double) -> Unit,
+    onCoefficientMateriel: (Double) -> Unit,
     onEntreprise: (String) -> Unit,
     onEntrepriseAdresse: (String) -> Unit,
     onEntrepriseTelephone: (String) -> Unit,
@@ -167,6 +292,9 @@ fun ReglagesScreen(
     onRetirerLogo: () -> Unit,
     chargerPhoto: suspend (String, Int) -> Bitmap?,
     prestations: List<Prestation>,
+    paliers: Map<String, List<PalierPrestation>>,
+    onDefinirPalier: (String, Int, Double) -> Unit,
+    onSupprimerPalier: (String) -> Unit,
     onEnregistrerPrestation: (Prestation) -> Unit,
     onSupprimerPrestation: (Prestation) -> Unit,
     /**
@@ -177,107 +305,286 @@ fun ReglagesScreen(
      * déplacement dans un devis.
      */
     tarifDeplacement: ActionsTarifDeplacement,
+    /** Le chiffrage HT ou TTC : même regroupement que le déplacement. */
+    chiffrage: ActionsChiffrage = ActionsChiffrage(),
+    /** Le registre des fluides : les années disponibles, et l'export. */
+    registre: ActionsRegistre = ActionsRegistre(),
+    /**
+     * La page de sauvegarde, posée par la route.
+     *
+     * Un emplacement plutôt qu'une liste de rappels : la sauvegarde ouvre deux
+     * sélecteurs de fichiers du système et tient son propre ViewModel, ce que
+     * cet écran n'a pas à savoir. C'est le motif que la barre de la tournée
+     * employait déjà pour le même composant.
+     */
+    sauvegarde: @Composable () -> Unit = {},
+    /**
+     * Refermer les Réglages depuis le sommaire. Le retour système du sommaire
+     * est tenu par la coquille, qui sait d'où l'on venait.
+     */
+    onFermer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    // Une seule profondeur à défaire : la page ouverte remplace le sommaire, et
+    // le retour système la referme. Toujours pas de graphe de navigation — c'est
+    // le motif du devis ouvert, de la machine ouverte et de l'outil ouvert.
+    BackHandler(enabled = page != null) { onPage(null) }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        // La barre d'onglets pose déjà la marge du bas ; voir `FrigoProApp`.
+        // La coquille pose les marges des barres système, celle du bas comprise
+        // quand les Réglages masquent la barre d'onglets ; voir `FrigoProApp`.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             CenterAlignedTopAppBar(
                 // Voir `FrigoProApp` : la coquille pose la marge du haut.
                 windowInsets = WindowInsets(0, 0, 0, 0),
-                title = { Text(text = "Réglages") },
+                title = { Text(text = page?.titre ?: "Réglages", maxLines = 1) },
+                navigationIcon = {
+                    // Un bouton de retour visible **en plus** du geste système :
+                    // un geste qui ne se voit pas n'est pas une fonctionnalité,
+                    // et c'est la règle que le projet suit partout. Sur le
+                    // sommaire, il referme les Réglages : ils ne sont plus un
+                    // onglet, et rien d'autre à l'écran n'y ramènerait.
+                    IconButton(onClick = { if (page != null) onPage(null) else onFermer() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (page != null) {
+                                "Revenir aux réglages"
+                            } else {
+                                "Fermer les réglages"
+                            },
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAjouterType) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = "Ajouter un type d'intervention",
-                )
-            }
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                SectionTechnicien(
-                    parametres = parametres,
-                    onTechnicien = onTechnicien,
-                    onAttestation = onAttestation,
-                )
-            }
-            item {
-                SectionGeneral(
-                    parametres = parametres,
-                    onThemeSombre = onThemeSombre,
-                    onModeGants = onModeGants,
-                    onChronoAuto = onChronoAuto,
-                    onTauxHoraire = onTauxHoraire,
-                    onTauxTva = onTauxTva,
-                )
-            }
-            item {
-                SectionEntreprise(
-                    parametres = parametres,
-                    chargerPhoto = chargerPhoto,
-                    onEntreprise = onEntreprise,
-                    onAdresse = onEntrepriseAdresse,
-                    onTelephone = onEntrepriseTelephone,
-                    onEmail = onEntrepriseEmail,
-                    onSiret = onEntrepriseSiret,
-                    onAssujettiTva = onAssujettiTva,
-                    onChoisirLogo = onChoisirLogo,
-                    onRetirerLogo = onRetirerLogo,
-                )
-            }
-            item {
-                SectionDeplacementReglages(
-                    parametres = parametres,
-                    actions = tarifDeplacement,
-                )
-            }
-            item {
-                SectionCatalogue(
-                    prestations = prestations,
-                    onEnregistrer = onEnregistrerPrestation,
-                    onSupprimer = onSupprimerPrestation,
-                )
-            }
-            item {
-                Column {
-                    Text(
-                        text = "Types d'intervention",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = if (types.isEmpty()) {
-                            "Aucun type pour l'instant. Ajoutez-en ici, ou au moment " +
-                                "de saisir une intervention."
-                        } else {
-                            "Renommer un type met à jour toutes les interventions " +
-                                "qui l'utilisent, y compris les anciennes."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // Le bouton flottant n'existe que là où il ajoute quelque chose. Il
+            // était auparavant posé sur les six sections à la fois alors qu'il
+            // n'ajoutait qu'un type d'intervention, c'est-à-dire l'avant-dernière
+            // chose de la page : une action flottante qui ne désigne pas ce qu'on
+            // regarde est une invitation à se tromper.
+            if (page == PageReglages.TYPES) {
+                FloatingActionButton(onClick = onAjouterType) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = "Ajouter un type d'intervention",
                     )
                 }
             }
-            items(items = types, key = { it.id }) { type ->
-                LigneType(
-                    type = type,
-                    onRenommer = { onRenommerType(type) },
-                    onSupprimer = { onSupprimerType(type) },
+        },
+    ) { marges ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(marges),
+            contentPadding = PaddingValues(
+                start = MargeEcran,
+                end = MargeEcran,
+                top = 12.dp,
+                bottom = 88.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (page) {
+                null -> sommaire(
+                    parametres = parametres,
+                    prestations = prestations,
+                    types = types,
+                    onPage = onPage,
+                )
+
+                PageReglages.TECHNICIEN -> item {
+                    SectionTechnicien(
+                        parametres = parametres,
+                        onTechnicien = onTechnicien,
+                        onAttestation = onAttestation,
+                    )
+                }
+
+                PageReglages.ENTREPRISE -> item {
+                    SectionEntreprise(
+                        parametres = parametres,
+                        chargerPhoto = chargerPhoto,
+                        onEntreprise = onEntreprise,
+                        onAdresse = onEntrepriseAdresse,
+                        onTelephone = onEntrepriseTelephone,
+                        onEmail = onEntrepriseEmail,
+                        onSiret = onEntrepriseSiret,
+                        onChoisirLogo = onChoisirLogo,
+                        onRetirerLogo = onRetirerLogo,
+                    )
+                }
+
+                PageReglages.TARIFS -> item {
+                    SectionTarifs(
+                        parametres = parametres,
+                        onTauxHoraire = onTauxHoraire,
+                        onCoutHoraireInterne = onCoutHoraireInterne,
+                        onTauxTva = onTauxTva,
+                        onDelaiPaiement = onDelaiPaiement,
+                        onTauxPenalites = onTauxPenalites,
+                        onCoefficientMateriel = onCoefficientMateriel,
+                        onAssujettiTva = onAssujettiTva,
+                        chiffrage = chiffrage,
+                    )
+                }
+
+                PageReglages.DEPLACEMENT -> item {
+                    SectionDeplacementReglages(
+                        parametres = parametres,
+                        actions = tarifDeplacement,
+                    )
+                }
+
+                PageReglages.CATALOGUE -> item {
+                    SectionCatalogue(
+                        prestations = prestations,
+                        onEnregistrer = onEnregistrerPrestation,
+                        onSupprimer = onSupprimerPrestation,
+                        paliers = paliers,
+                        onDefinirPalier = onDefinirPalier,
+                        onSupprimerPalier = onSupprimerPalier,
+                    )
+                }
+
+                PageReglages.TYPES -> {
+                    item {
+                        Text(
+                            text = if (types.isEmpty()) {
+                                "Aucun type pour l'instant. Ajoutez-en ici, ou au moment " +
+                                    "de saisir une intervention : le type est facultatif, " +
+                                    "et la liste démarre vide parce que « fuite de fluide » " +
+                                    "est le vocabulaire d'un métier et non celui d'une " +
+                                    "entreprise."
+                            } else {
+                                "Renommer un type met à jour toutes les interventions " +
+                                    "qui l'utilisent, y compris les anciennes. Le supprimer " +
+                                    "ne perd rien : elles gardent leur intitulé."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    items(items = types, key = { it.id }) { type ->
+                        LigneType(
+                            type = type,
+                            onRenommer = { onRenommerType(type) },
+                            onSupprimer = { onSupprimerType(type) },
+                        )
+                    }
+                }
+
+                PageReglages.AFFICHAGE -> item {
+                    SectionAffichage(
+                        parametres = parametres,
+                        onThemeSombre = onThemeSombre,
+                        onModeGants = onModeGants,
+                        onChronoAuto = onChronoAuto,
+                    )
+                }
+
+                PageReglages.SAUVEGARDE -> item { sauvegarde() }
+
+                PageReglages.REGISTRE -> item { SectionRegistre(actions = registre) }
+            }
+        }
+    }
+}
+
+/**
+ * Le sommaire : une ligne par page, et **ce que la page contient aujourd'hui**.
+ *
+ * Le résumé est ce qui distingue un sommaire d'un menu, et c'est lui qui fait le
+ * travail : « 0,00 € HT · coût interne non réglé » dit d'un coup d'œil qu'il y a
+ * là quelque chose à faire, là où « Tarifs et paiement › » aurait demandé
+ * d'ouvrir les neuf pages l'une après l'autre pour s'en assurer. Rien n'y est
+ * stocké — chaque résumé se lit dans les réglages courants, et un compteur en
+ * base serait faux au premier tarif saisi.
+ */
+private fun LazyListScope.sommaire(
+    parametres: Parametres,
+    prestations: List<Prestation>,
+    types: List<TypeIntervention>,
+    onPage: (PageReglages) -> Unit,
+) {
+    val tarifes = prestations.count { it.prixUnitaire > 0.0 }
+    val resumes = mapOf(
+        PageReglages.TECHNICIEN to listOfNotNull(
+            parametres.technicien.ifBlank { "Nom non renseigné" },
+            parametres.attestation.ifBlank { null }?.let { "attestation $it" },
+        ).joinToString(" · "),
+        PageReglages.ENTREPRISE to listOfNotNull(
+            parametres.entreprise.ifBlank { "Raison sociale non renseignée" },
+            if (parametres.entrepriseAdresse.isBlank()) "adresse manquante" else null,
+            if (parametres.entrepriseSiret.isBlank()) "SIRET manquant" else null,
+            if (parametres.logoFichier == null) "sans logo" else null,
+        ).joinToString(" · "),
+        // Le régime est dit ici, où il se règle désormais avec le taux : « TVA 20 % »
+        // et « franchise en base » se lisent d'un coup d'œil depuis le sommaire.
+        PageReglages.TARIFS to listOfNotNull(
+            "${Nombres.enEuros(parametres.tauxHoraire)} HT l'heure",
+            if (parametres.coutHoraireInterne > 0.0) null else "coût interne non réglé",
+            if (parametres.assujettiTva) "TVA ${Nombres.enTexte(parametres.tauxTva)} %" else "franchise en base",
+            "${parametres.delaiPaiementJours} j",
+        ).joinToString(" · "),
+        PageReglages.DEPLACEMENT to listOfNotNull(
+            parametres.adresseDepart.ifBlank { "Adresse de départ non renseignée" },
+            if (parametres.prixKm > 0.0 || parametres.prixHeureTrajet > 0.0) {
+                null
+            } else {
+                "tarif non réglé"
+            },
+        ).joinToString(" · "),
+        PageReglages.CATALOGUE to when {
+            prestations.isEmpty() -> "Catalogue vide"
+            tarifes == 0 -> "${prestations.size} prestations, aucune tarifée"
+            tarifes < prestations.size ->
+                "${prestations.size} prestations, ${prestations.size - tarifes} sans prix"
+
+            else -> "${prestations.size} prestations, toutes tarifées"
+        },
+        PageReglages.TYPES to when (types.size) {
+            0 -> "Aucun type"
+            1 -> "1 type"
+            else -> "${types.size} types"
+        },
+        PageReglages.AFFICHAGE to listOfNotNull(
+            if (parametres.themeSombre) "Sombre" else "Clair",
+            if (parametres.modeGants) "gants" else null,
+            if (parametres.chronoAuto) "chrono automatique" else null,
+        ).joinToString(" · "),
+        PageReglages.SAUVEGARDE to (
+            parametres.derniereSauvegardeLe
+                ?.let { "Dernière le ${libelleInstant(it)}" }
+                ?: "Jamais sauvegardé depuis ce téléphone"
+            ),
+        PageReglages.REGISTRE to "Règlement (UE) 517/2014",
+    )
+
+    items(items = PageReglages.entries, key = { it.name }) { cible ->
+        Carte(onClick = { onPage(cible) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = cible.titre, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = resumes[cible].orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -361,6 +668,8 @@ private fun ReglagesScreenPreview() {
     FrigoProTheme {
         Surface {
             ReglagesScreen(
+                page = null,
+                onPage = {},
                 types = listOf(
                     TypeIntervention(id = "t1", libelle = "Entretien annuel"),
                     TypeIntervention(id = "t2", libelle = "Fuite de fluide"),
@@ -376,8 +685,15 @@ private fun ReglagesScreenPreview() {
                 onTechnicien = {},
                 onAttestation = {},
                 onTauxHoraire = {},
+                onCoutHoraireInterne = {},
                 onTauxTva = {},
+                onDelaiPaiement = {},
+                onTauxPenalites = {},
+                onCoefficientMateriel = {},
                 prestations = emptyList(),
+                paliers = emptyMap(),
+                onDefinirPalier = { _, _, _ -> },
+                onSupprimerPalier = {},
                 onEnregistrerPrestation = {},
                 onSupprimerPrestation = {},
                 onEntreprise = {},

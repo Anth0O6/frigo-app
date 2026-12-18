@@ -42,6 +42,12 @@ object Convertisseurs {
     fun versInstant(valeur: Long?): Instant? = valeur?.let(Instant::ofEpochMilli)
 
     @TypeConverter
+    fun depuisPeriodicite(periodicite: Periodicite?): String? = periodicite?.name
+
+    @TypeConverter
+    fun versPeriodicite(valeur: String?): Periodicite? = valeur?.let(Periodicite::valueOf)
+
+    @TypeConverter
     fun depuisCategorie(categorie: CategoriePhoto?): String? = categorie?.name
 
     @TypeConverter
@@ -78,6 +84,12 @@ object Convertisseurs {
     @TypeConverter
     fun versModeDeplacement(valeur: String?): ModeDeplacement? =
         valeur?.let(ModeDeplacement::valueOf)
+
+    @TypeConverter
+    fun depuisCoutAchat(cout: CoutAchat?): String? = cout?.name
+
+    @TypeConverter
+    fun versCoutAchat(valeur: String?): CoutAchat? = valeur?.let(CoutAchat::valueOf)
 
     @TypeConverter
     fun depuisOrigineTrajet(origine: OrigineTrajet?): String? = origine?.name

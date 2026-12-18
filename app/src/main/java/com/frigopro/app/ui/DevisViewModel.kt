@@ -9,22 +9,36 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.frigopro.app.FrigoProApplication
 import com.frigopro.app.data.Client
 import com.frigopro.app.data.ClientRepository
+import com.frigopro.app.data.Article
+import com.frigopro.app.data.ArticleEnStock
+import com.frigopro.app.data.Capture
 import com.frigopro.app.data.CategoriePrestation
 import com.frigopro.app.data.Devis
 import com.frigopro.app.data.DevisChiffre
 import com.frigopro.app.data.DevisComplet
 import com.frigopro.app.data.DevisRepository
+import com.frigopro.app.data.Equipement
 import com.frigopro.app.data.EquipementRepository
+import com.frigopro.app.data.GroupeMachines
+import com.frigopro.app.data.LecteurTarif
+import com.frigopro.app.data.LectureTarif
 import com.frigopro.app.data.LigneDevis
+import com.frigopro.app.data.LignesDegressives
+import com.frigopro.app.data.MaterielRepository
 import com.frigopro.app.data.OrigineTrajet
+import com.frigopro.app.data.PalierPrestation
 import com.frigopro.app.data.Parametres
 import com.frigopro.app.data.ParametresRepository
+import com.frigopro.app.data.DevisFacture
+import com.frigopro.app.data.FactureRepository
 import com.frigopro.app.data.Prestation
 import com.frigopro.app.data.PrestationRepository
 import com.frigopro.app.data.RaisonEchec
 import com.frigopro.app.data.ResultatItineraire
+import com.frigopro.app.data.ScansDevis
 import com.frigopro.app.data.ServiceItineraire
 import com.frigopro.app.data.StatutDevis
+import com.frigopro.app.data.TarifDegressif
 import com.frigopro.app.data.Trajet
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,10 +46,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 
@@ -66,7 +82,24 @@ data class CompteursDevis(
 }
 
 /**
- * L'onglet Devis : la liste, et le devis ouvert.
+ * Les devis rangés en deux, et c'est tout ce que le rangement fait.
+ *
+ * Un devis qui a produit une facture est une affaire close : le laisser dans la
+ * liste principale y mélange ce qu'il reste à faire et ce qui est fait, et c'est
+ * la première qui est la question de l'écran. Il n'est pas **supprimé** pour
+ * autant — c'est la pièce qui dit ce que le client a accepté, et on y revient
+ * quand il conteste la facture.
+ */
+data class DevisRanges(
+    val enCours: List<DevisChiffre> = emptyList(),
+    val facturés: List<DevisFacturé> = emptyList(),
+)
+
+/** Un devis facturé, et de quelle facture il s'agit. */
+data class DevisFacturé(val chiffre: DevisChiffre, val facture: DevisFacture)
+
+/**
+ * La vue Devis de l'onglet Factures : la liste, et le devis ouvert.
  *
  * Même motif que partout ailleurs — le devis ouvert est retenu par son
  * identifiant, si bien qu'une ligne ajoutée ou un changement de statut se
@@ -80,6 +113,13 @@ class DevisViewModel(
     private val prestations: PrestationRepository,
     private val equipements: EquipementRepository,
     /**
+     * Les factures, dont cet écran n'a besoin que d'une chose : savoir quel devis
+     * en a déjà produit une, pour le ranger plus bas.
+     */
+    private val factures: FactureRepository,
+    /** Le magasin : les références, les deux prix, et de quoi chiffrer du matériel. */
+    private val materiel: MaterielRepository,
+    /**
      * Ce qui produit le PDF. Une interface, parce que le dessin est
      * irréductiblement Android et qu'un ViewModel qui en dépendrait directement ne
      * se construirait plus dans un test JVM — voir [ProducteurPdf].
@@ -91,6 +131,9 @@ class DevisViewModel(
      * éprouver ce que l'écran en fait.
      */
     private val itineraires: ServiceItineraire,
+    /** La lecture d'un devis fournisseur, même chemin que la saisie des prix. */
+    private val lecteur: LecteurTarif = LecteurTarif { null },
+    private val scans: ScansDevis = ScansDevis.Aucun,
 ) : ViewModel() {
 
     /**
@@ -101,8 +144,15 @@ class DevisViewModel(
      * serait s'exposer à ce qu'il cesse d'être juste après une modification,
      * et un devis qui affiche un total faux est pire qu'un devis sans total.
      */
-    val liste: StateFlow<List<DevisChiffre>> = devis.devisChiffres
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), emptyList())
+    val liste: StateFlow<DevisRanges> =
+        combine(devis.devisChiffres, factures.devisFactures) { chiffres, liens ->
+            DevisRanges(
+                enCours = chiffres.filter { it.devis.id !in liens },
+                facturés = chiffres.mapNotNull { chiffre ->
+                    liens[chiffre.devis.id]?.let { DevisFacturé(chiffre, it) }
+                },
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), DevisRanges())
 
     /**
      * Les compteurs de l'en-tête : ce qui attend, ce qui est gagné, et combien.
@@ -118,6 +168,17 @@ class DevisViewModel(
     /** Le catalogue, groupé par famille, tel que la feuille l'affiche. */
     val catalogue: StateFlow<Map<CategoriePrestation, List<Prestation>>> = prestations.parCategorie
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), emptyMap())
+
+    /**
+     * Le magasin, pour y puiser du matériel.
+     *
+     * **Tout le magasin**, et non ce qui est en stock : il sert de tarifaire
+     * autant que d'inventaire, et l'article qu'on chiffre est précisément celui
+     * qu'on n'a pas encore acheté. Filtrer sur le camion aurait rendu
+     * inchiffrable le cas le plus courant — une installation neuve.
+     */
+    val magasin: StateFlow<List<ArticleEnStock>> = materiel.magasin
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), emptyList())
 
     val carnet: StateFlow<List<Client>> = clients.clients
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), emptyList())
@@ -147,10 +208,43 @@ class DevisViewModel(
      * alors ce qu'on fait sur cette unité-là.
      */
     val unitesVisees: StateFlow<Int> = combine(complet, equipements.parGroupe) { ouvert, parc ->
-        val machine = ouvert?.devis?.equipementId ?: return@combine 1
-        parc.firstOrNull { it.groupe.id == machine }?.nombreUnites ?: 1
+        unitesDe(ouvert?.devis?.equipementId, parc)
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), 1)
+
+    /**
+     * Le parc du client du devis ouvert : les machines parmi lesquelles choisir
+     * celle que le devis vise.
+     *
+     * C'est le chemin qui manquait au multi-split : [unitesVisees] savait compter
+     * les unités de la machine du devis, mais aucun devis n'en désignait jamais
+     * une, si bien que la quantité pré-remplie valait toujours un. Le parc d'un
+     * seul client, parce qu'un devis chiffre ce qu'on fait chez lui.
+     */
+    val parc: StateFlow<List<GroupeMachines>> = combine(complet, equipements.parGroupe) { ouvert, groupes ->
+        val client = ouvert?.devis?.clientId ?: return@combine emptyList()
+        groupes.filter { it.groupe.clientId == client }
+    }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), emptyList())
+
+    /**
+     * Les paliers dégressifs du catalogue, pour que la boîte de quantité montre
+     * ce que les tranches donneront. Pour l'affichage seulement : les lignes, elles,
+     * se calculent sur les paliers relus en base au moment d'écrire.
+     */
+    val paliers: StateFlow<Map<String, List<PalierPrestation>>> = prestations.paliers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), emptyMap())
+
+    /**
+     * La facture qu'a produite le devis ouvert, s'il en a produit une.
+     *
+     * C'est ce qui fige le devis à l'écran (voir [DevisRepository.estFige]) : ses
+     * lignes, son en-tête, son statut et sa suppression ne se proposent plus.
+     */
+    val facture: StateFlow<DevisFacture?> = combine(_ouvert, factures.devisFactures) { id, liens ->
+        id?.let { liens[it] }
+    }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(TEMPS_ARRET_COLLECTE_MS), null)
 
     /**
      * Ajoute une prestation du catalogue au devis ouvert.
@@ -160,18 +254,48 @@ class DevisViewModel(
      * en changer le tarif, ne doit rien changer à un devis déjà envoyé.
      *
      * Une prestation comptée par unité arrive avec la quantité **pré-remplie** du
-     * nombre d'unités du groupe, et pas davantage : la ligne reste modifiable,
-     * parce qu'une deuxième unité au même étage ne coûte pas le même temps qu'une
-     * deuxième unité trois étages plus haut. Proposer est utile, imposer serait
-     * faux.
+     * nombre d'unités de la machine du devis, et pas davantage : la ligne reste
+     * modifiable, parce qu'une deuxième unité au même étage ne coûte pas le même
+     * temps qu'une deuxième unité trois étages plus haut. Proposer est utile,
+     * imposer serait faux. [quantite] est ce que l'écran a fait confirmer ; `null`
+     * prend la proposition.
+     *
+     * Si elle porte des **paliers**, elle devient les lignes de [LignesDegressives]
+     * — une par tranche de prix, « 1 u à 100 € » puis « 2e unité à 80 € » —, et non
+     * une ligne au prix plein : les paliers réglés dans les Réglages étaient
+     * jusqu'ici ignorés sans que rien ne le dise. Un forfait n'a pas de rang, et
+     * ses éventuels paliers restent sans effet.
+     *
+     * Tout est **relu en base** dans la coroutine — le devis, le parc et les
+     * paliers — plutôt que pris dans des `StateFlow` : `.value` sur un flux que
+     * personne ne collecte reste à sa valeur initiale, et c'est le défaut qui a
+     * déjà fait partir des factures sans logo.
      */
-    fun onAjouterPrestation(prestation: Prestation) {
-        onAjouterLigne(
-            designation = prestation.designation,
-            quantite = if (prestation.parUnite) unitesVisees.value.toDouble() else 1.0,
-            unite = prestation.unite,
-            prixUnitaire = prestation.prixUnitaire,
-        )
+    fun onAjouterPrestation(prestation: Prestation, quantite: Int? = null) {
+        val id = _ouvert.value ?: return
+        viewModelScope.launch {
+            val nombre = quantite ?: if (prestation.parUnite) {
+                unitesDe(devis.lire(id)?.equipementId, equipements.parGroupe.first())
+            } else {
+                1
+            }
+            if (nombre <= 0) return@launch
+            val tarif = TarifDegressif(
+                base = prestation.prixUnitaire,
+                paliers = prestations.paliers.first()[prestation.id].orEmpty(),
+            )
+            if (prestation.parUnite && tarif.degressif) {
+                devis.ajouterLignes(id, LignesDegressives.pour(id, prestation, tarif, nombre))
+            } else {
+                devis.ajouterLigne(
+                    devisId = id,
+                    designation = prestation.designation,
+                    quantite = nombre.toDouble(),
+                    unite = prestation.unite,
+                    prixUnitaire = prestation.prixUnitaire,
+                )
+            }
+        }
     }
 
     /** Le trajet du devis ouvert, s'il en porte un. */
@@ -190,9 +314,8 @@ class DevisViewModel(
      * Pourquoi le dernier calcul n'a rien rendu.
      *
      * Porté par l'état plutôt que jeté : l'écran doit dire *ce qui* a échoué,
-     * parce que la suite n'est pas la même — une clé se corrige dans les
-     * Réglages, une adresse se réécrit, une absence de réseau se contourne en
-     * saisissant les kilomètres à la main.
+     * parce que la suite n'est pas la même — une adresse se réécrit, une absence
+     * de réseau se contourne en saisissant les kilomètres à la main.
      */
     val echecItineraire: StateFlow<RaisonEchec?> = _echecItineraire.asStateFlow()
 
@@ -210,13 +333,28 @@ class DevisViewModel(
      * Le taux de TVA vient des réglages au moment de la création, puis le
      * devis en garde sa copie : un devis déjà envoyé ne doit pas se recalculer
      * parce qu'un réglage a bougé depuis.
+     *
+     * Les réglages sont **lus en base**, et non dans [reglages] : ce flux n'est
+     * collecté que par l'écran des devis, et un devis créé depuis une
+     * intervention — l'onglet Factures jamais ouvert — recevait sinon les défauts,
+     * 20 % et assujetti, qui traversaient ensuite jusqu'à la facture. C'est le
+     * défaut des factures sans logo, sous une autre forme.
+     *
+     * @param equipementId la machine que le devis vise, quand on la connaît
+     *   déjà — celle de l'intervention d'où il naît. C'est ce qui fait proposer
+     *   le nombre d'unités d'un bi-split sans avoir à la choisir.
      */
-    fun onNouveau(client: Client?) {
+    fun onNouveau(client: Client?, equipementId: String? = null) {
         viewModelScope.launch {
+            val reglesEnBase = parametres.lire()
+            val machine = equipementId?.let { id ->
+                equipements.equipements.first().firstOrNull { it.id == id }
+            }
             val cree = devis.creer(
                 client = client,
-                tauxTva = reglages.value.tauxTva,
-                assujettiTva = reglages.value.assujettiTva,
+                equipement = machine,
+                tauxTva = reglesEnBase.tauxTva,
+                assujettiTva = reglesEnBase.assujettiTva,
             )
             _ouvert.value = cree.id
         }
@@ -227,10 +365,43 @@ class DevisViewModel(
         viewModelScope.launch { devis.enregistrer(courant.copy(objet = texte)) }
     }
 
+    /**
+     * Change le client du devis. La machine visée est oubliée si elle n'est pas
+     * chez lui : un devis ne chiffre pas le parc d'un autre, et garder son nombre
+     * d'unités ferait proposer des quantités qui ne le concernent pas.
+     */
     fun onClient(client: Client) {
         val courant = complet.value?.devis ?: return
         viewModelScope.launch {
-            devis.enregistrer(courant.copy(clientId = client.id, clientNom = client.nom))
+            val machine = courant.equipementId?.let { id ->
+                equipements.equipements.first().firstOrNull { it.id == id }
+            }
+            val garder = machine != null && machine.clientId == client.id
+            devis.enregistrer(
+                courant.copy(
+                    clientId = client.id,
+                    clientNom = client.nom,
+                    equipementId = if (garder) courant.equipementId else null,
+                    equipementNom = if (garder) courant.equipementNom else "",
+                ),
+            )
+        }
+    }
+
+    /**
+     * La machine que le devis vise, ou aucune.
+     *
+     * Le nom est **recopié**, comme sur l'intervention et pour la même raison : un
+     * devis de mars doit continuer de dire sur quoi il portait, même si la machine
+     * a été renommée ou retirée depuis. Les lignes déjà posées ne bougent pas — la
+     * quantité n'est qu'une proposition faite à l'ajout.
+     */
+    fun onMachine(machine: Equipement?) {
+        val courant = complet.value?.devis ?: return
+        viewModelScope.launch {
+            devis.enregistrer(
+                courant.copy(equipementId = machine?.id, equipementNom = machine?.nom.orEmpty()),
+            )
         }
     }
 
@@ -239,26 +410,71 @@ class DevisViewModel(
         viewModelScope.launch { devis.changerStatut(courant, statut) }
     }
 
-    fun onAjouterLigne(designation: String, quantite: Double, unite: String, prixUnitaire: Double) {
+    fun onAjouterLigne(
+        designation: String,
+        quantite: Double,
+        unite: String,
+        prixUnitaire: Double,
+        prixAchat: Double = 0.0,
+    ) {
         val id = _ouvert.value ?: return
-        viewModelScope.launch { devis.ajouterLigne(id, designation, quantite, unite, prixUnitaire) }
-    }
-
-    fun onModifierLigne(ligne: LigneDevis) {
-        viewModelScope.launch { devis.enregistrerLigne(ligne) }
+        viewModelScope.launch {
+            devis.ajouterLigne(id, designation, quantite, unite, prixUnitaire, prixAchat)
+        }
     }
 
     /**
-     * Offre une ligne, ou reprend le geste.
+     * Pose une ligne de **matériel** depuis le magasin.
      *
-     * C'est l'appui **simple** sur une ligne, là où l'appui long supprime. Avant,
-     * l'appui simple supprimait : un contact involontaire faisait disparaître une
-     * ligne sans un mot, et c'est exactement le genre de geste qu'on fait gants
-     * aux mains. L'action fréquente prend l'appui simple, la destructrice l'appui
-     * long — la convention du projet (voir `Carte`).
+     * C'était le trou : le magasin tenait les références, les deux prix et les
+     * fournisseurs, et aucun devis ne pouvait y puiser. Chiffrer la pose d'une
+     * clim revenait à retaper la désignation et le prix d'un split qui était
+     * déjà en fiche — ou à ne chiffrer que la main-d'œuvre.
+     *
+     * La référence entre dans l'intitulé quand il y en a une : c'est ce qu'un
+     * client compare à un devis concurrent, et ce qu'on dicte au fournisseur en
+     * commandant.
+     *
+     * Le **prix de vente est décidé par l'appelant** et non ici : la fiche en
+     * propose un, on peut le ramener au prix d'achat — vendre le matériel au
+     * coûtant — ou le recalculer d'un coefficient, et c'est la boîte de saisie
+     * qui tranche parce que c'est là qu'on a le client en face. Le
+     * **prix d'achat**, lui, est toujours celui de la fiche, et il est recopié
+     * sur la ligne : c'est ce qui rend la marge calculable, et calculable pour
+     * toujours sur les prix du jour du chiffrage.
+     *
+     * Le stock **ne bouge pas**. Un devis n'est pas une sortie de magasin : il
+     * peut être refusé, et le matériel chiffré n'est souvent même pas acheté.
+     * C'est la **pose** qui retranche du camion, et elle seule.
      */
-    fun onOffrirLigne(ligne: LigneDevis) {
-        viewModelScope.launch { devis.offrirLigne(ligne, !ligne.offerte) }
+    fun onAjouterArticle(article: Article, quantite: Double, prixVente: Double) {
+        onAjouterLigne(
+            designation = listOfNotNull(
+                article.designation,
+                article.reference.takeIf { it.isNotBlank() }?.let { "($it)" },
+            ).joinToString(" "),
+            quantite = quantite,
+            unite = article.unite,
+            prixUnitaire = prixVente,
+            prixAchat = article.prixAchat,
+        )
+    }
+
+    /**
+     * Enregistre une ligne retouchée dans sa boîte : désignation, quantité, unité,
+     * prix, et le geste « offerte ».
+     *
+     * C'est le seul chemin qui modifie une ligne, et il passe par une boîte qui
+     * montre ce qui change. Avant, un **simple toucher offrait la ligne** — un
+     * geste commercial accordé d'un contact involontaire, gants aux mains — et
+     * l'appui long la supprimait sans rien demander, tandis que l'écran promettait
+     * une quantité « modifiable ensuite » que rien ne permettait de modifier. Le
+     * prix d'achat et le marqueur du déplacement traversent par `copy` : la boîte
+     * ne les montre pas, et les perdre fausserait la marge ou le recalcul du
+     * trajet.
+     */
+    fun onModifierLigne(ligne: LigneDevis) {
+        viewModelScope.launch { devis.enregistrerLigne(ligne) }
     }
 
     /** Offre la TVA, ou reprend le geste. Sans objet en franchise en base. */
@@ -314,10 +530,12 @@ class DevisViewModel(
     fun onExporterPdf() {
         val ouvert = complet.value ?: return
         viewModelScope.launch {
+            // Lus en base au moment d'écrire, comme pour la facture : un document
+            // ne se construit pas sur des `StateFlow` qu'un autre écran collecte.
             val document = DocumentDevis.de(
                 devis = ouvert,
-                parametres = reglages.value,
-                client = carnet.value.firstOrNull { it.id == ouvert.devis.clientId },
+                parametres = parametres.lire(),
+                client = clients.clients.first().firstOrNull { it.id == ouvert.devis.clientId },
             )
             val produit = pdf.produire(document)
             if (produit != null) _documentPret.value = produit else _echecExport.value = true
@@ -333,14 +551,29 @@ class DevisViewModel(
         _echecExport.value = false
     }
 
-    fun onSupprimerLigne(id: String) {
-        viewModelScope.launch { devis.supprimerLigne(id) }
+    /** Retire une ligne : appelé depuis sa boîte, après confirmation. */
+    fun onSupprimerLigne(ligne: LigneDevis) {
+        viewModelScope.launch { devis.supprimerLigne(ligne) }
     }
 
-    fun onSupprimer() {
-        val id = _ouvert.value ?: return
-        _ouvert.value = null
-        viewModelScope.launch { devis.supprimer(id) }
+    /**
+     * Supprime un devis, ouvert ou non.
+     *
+     * L'identifiant est passé plutôt que pris sur le devis ouvert : la liste
+     * supprime aussi, et c'est même de là que le geste sert le plus — une fausse
+     * manœuvre crée un devis vide qu'on voit dans la liste, et l'obliger à
+     * l'ouvrir pour l'effacer aurait ajouté deux gestes au rattrapage d'un seul.
+     *
+     * La feuille se referme quand c'est elle qu'on efface, et seulement alors :
+     * remettre `_ouvert` à `null` sans regarder aurait fermé le devis en cours
+     * de saisie parce qu'on en a supprimé un autre. Et seulement si le dépôt a
+     * bien supprimé : un devis facturé ne s'efface pas, et le refermer aurait
+     * fait croire le contraire.
+     */
+    fun onSupprimer(id: String) {
+        viewModelScope.launch {
+            if (devis.supprimer(id) && _ouvert.value == id) _ouvert.value = null
+        }
     }
 
     // — Le déplacement facturé —
@@ -381,7 +614,7 @@ class DevisViewModel(
         viewModelScope.launch {
             devis.enregistrerDeplacement(
                 saisi.copy(origine = OrigineTrajet.SAISI, calculeLe = null),
-                reglages.value.tarifDeplacement,
+                parametres.lire().tarifDeplacement,
             )
         }
     }
@@ -410,7 +643,7 @@ class DevisViewModel(
                             origine = OrigineTrajet.CALCULE,
                             calculeLe = Instant.now(),
                         ),
-                        reglages.value.tarifDeplacement,
+                        parametres.lire().tarifDeplacement,
                     )
 
                     is ResultatItineraire.Echec -> _echecItineraire.value = resultat.raison
@@ -427,11 +660,155 @@ class DevisViewModel(
     fun onOffrirDeplacement(offert: Boolean) {
         val courant = trajet.value ?: return
         viewModelScope.launch {
-            devis.offrirDeplacement(courant, reglages.value.tarifDeplacement, offert)
+            devis.offrirDeplacement(courant, parametres.lire().tarifDeplacement, offert)
         }
     }
 
     /** Retire le déplacement du devis, et les lignes qu'il avait posées. */
+    // — Un devis fournisseur repris sur le devis ————————————————————————
+
+    private val _import = MutableStateFlow<ImportFournisseur?>(null)
+
+    /**
+     * Le devis fournisseur lu, en attente d'être ajouté ; `null` quand la feuille
+     * est fermée. Rien n'en est écrit avant [onValiderImport].
+     */
+    val importFournisseur: StateFlow<ImportFournisseur?> = _import.asStateFlow()
+
+    /** Un PDF ou une image choisis : la même lecture que la saisie des prix. */
+    fun onLireFournisseur(adresse: String) {
+        _import.value = ImportFournisseur(enCours = true)
+        viewModelScope.launch { lireFournisseur(adresse) }
+    }
+
+    fun preparerScan(): Capture = scans.preparer()
+
+    /**
+     * La page photographiée se lit puis **s'efface, lue ou non** — voir
+     * [ScansDevis]. Une prise de vue abandonnée n'ouvre rien.
+     */
+    fun onScanFournisseur(nom: String, pris: Boolean) {
+        if (pris) _import.value = ImportFournisseur(enCours = true)
+        viewModelScope.launch {
+            try {
+                if (pris) lireFournisseur(scans.adresse(nom))
+            } finally {
+                scans.effacer(nom)
+            }
+        }
+    }
+
+    /**
+     * Rapproche chaque ligne du magasin **par la seule référence**, et reprend la
+     * quantité du fournisseur. Le coefficient des Réglages est proposé, mais la
+     * question « marger ou non » reste ouverte : voir [ChoixMarge]. Les réglages
+     * sont relus en base, et non dans [reglages] : `.value` sur un flux que
+     * personne ne collecte reste à sa valeur initiale.
+     */
+    private suspend fun lireFournisseur(adresse: String) {
+        val rangees = lecteur.lire(adresse)
+        if (rangees == null) {
+            _import.value = ImportFournisseur(echec = LectureTarif.ECHEC_OUVERTURE)
+            return
+        }
+        val tarif = LectureTarif.lire(rangees, materiel.fournisseurs.first())
+        if (tarif.lignes.isEmpty()) {
+            _import.value = ImportFournisseur(echec = LectureTarif.ECHEC_AUCUNE_LIGNE)
+            return
+        }
+        val magasin = materiel.articles()
+        val reglages = parametres.parametres.first()
+        // Le régime du devis ouvert, qui a gardé celui de sa création ; celui des
+        // Réglages à défaut.
+        val document = complet.value?.devis
+        val assujetti = document?.assujettiTva ?: reglages.assujettiTva
+        _import.value = ImportFournisseur(
+            fournisseur = tarif.fournisseur,
+            date = tarif.date,
+            coefficient = reglages.coefficientMateriel.takeIf { it > 0.0 },
+            achatTtc = reglages.coutAchat.ttc(assujetti),
+            tauxTvaAchat = reglages.tauxTva,
+            tauxTvaDevis = if (assujetti) document?.tauxTva ?: reglages.tauxTva else null,
+            lignes = tarif.lignes.mapIndexed { i, ligne ->
+                LigneImport(
+                    rang = i,
+                    lue = ligne,
+                    article = LectureTarif.parReference(ligne.reference, magasin),
+                    quantite = ligne.quantite,
+                )
+            },
+        )
+    }
+
+    fun onMargeImport(choix: ChoixMarge) = modifierImport { it.copy(marge = choix) }
+
+    fun onCoefficientImport(coefficient: Double?) = modifierImport { it.copy(coefficient = coefficient) }
+
+    fun onMettreAJourPrixImport(oui: Boolean) = modifierImport { it.copy(mettreAJourPrix = oui) }
+
+    fun onCreerArticlesImport(oui: Boolean) = modifierImport { it.copy(creerArticles = oui) }
+
+    /** Le coût TVA comprise, pour ce devis fournisseur-ci : voir [CoutAchat]. */
+    fun onAchatTtcImport(oui: Boolean) = modifierImport { it.copy(achatTtc = oui) }
+
+    fun onTauxAchatImport(taux: Double?) = modifierImport { it.copy(tauxTvaAchat = taux) }
+
+    // — Les lectures du devis, qui sont des réglages ————————————————————
+
+    /**
+     * Cocher le TTC par ligne ou les sous-totaux depuis un devis **règle** le choix :
+     * le même réglage que dans les Réglages, et non une préférence du devis qui
+     * pourrait le contredire au suivant.
+     */
+    fun onTtcParLigne(actif: Boolean) {
+        viewModelScope.launch { parametres.modifier { it.copy(ttcParLigne = actif) } }
+    }
+
+    fun onSousTotaux(actif: Boolean) {
+        viewModelScope.launch { parametres.modifier { it.copy(sousTotaux = actif) } }
+    }
+
+    fun onRetenirLigneImport(rang: Int, retenue: Boolean) =
+        modifierImport { it.avecLigne(rang) { l -> l.copy(retenue = retenue) } }
+
+    fun onQuantiteImport(rang: Int, quantite: Double?) =
+        modifierImport { it.avecLigne(rang) { l -> l.copy(quantite = quantite) } }
+
+    /** Un coefficient propre à une ligne ; `null` — champ vidé — la rend au choix général. */
+    fun onCoefficientLigneImport(rang: Int, coefficient: Double?) =
+        modifierImport { it.avecLigne(rang) { l -> l.copy(coefficient = coefficient) } }
+
+    fun onFermerImport() {
+        _import.value = null
+    }
+
+    /**
+     * Écrit l'import : les lignes cochées sur le devis, en une écriture, les
+     * prix d'achat lus sur les articles de même référence, en une autre, puis la
+     * fiche des lignes cochées que le magasin ne connaissait pas.
+     *
+     * Les prix du magasin passent **après** les lignes et seulement si elles ont
+     * été posées : sur un devis facturé entre-temps, rien n'est écrit du tout,
+     * plutôt qu'un magasin mis à jour pour un ajout refusé.
+     */
+    fun onValiderImport() {
+        val etat = _import.value ?: return
+        if (etat.manque != null) return
+        val id = _ouvert.value ?: return
+        _import.value = null
+        viewModelScope.launch {
+            val posees = devis.ajouterLignes(id, etat.versLignes())
+            if (posees.isEmpty()) return@launch
+            val coefficient = parametres.parametres.first().coefficientMateriel
+            materiel.enregistrerPrix(etat.versPrix(coefficient))
+            etat.versArticles(coefficient, materiel.articles()).forEach { materiel.enregistrerArticle(it) }
+        }
+    }
+
+    private fun modifierImport(change: (ImportFournisseur) -> ImportFournisseur) {
+        _import.update { courant -> courant?.let(change) }
+    }
+
     fun onRetirerDeplacement() {
         val courant = trajet.value ?: return
         viewModelScope.launch { devis.supprimerDeplacement(courant.devisId) }
@@ -440,6 +817,16 @@ class DevisViewModel(
     companion object {
 
         private const val TEMPS_ARRET_COLLECTE_MS = 5_000L
+
+        /**
+         * Le nombre d'unités intérieures de [machine] dans [parc] : 1 sans machine,
+         * pour un monosplit, et pour une unité visée seule. Une seule règle pour le
+         * flux que l'écran affiche et pour la lecture faite au moment d'écrire.
+         */
+        private fun unitesDe(machine: String?, parc: List<GroupeMachines>): Int {
+            if (machine == null) return 1
+            return parc.firstOrNull { it.groupe.id == machine }?.nombreUnites ?: 1
+        }
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -451,8 +838,12 @@ class DevisViewModel(
                     conteneur.parametres,
                     conteneur.prestations,
                     conteneur.equipements,
+                    conteneur.factures,
+                    conteneur.materiel,
                     ProducteurPdfAndroid(conteneur.documents, conteneur.photos),
                     conteneur.itineraires,
+                    conteneur.lecteurDevis,
+                    conteneur.scansDevis,
                 )
             }
         }

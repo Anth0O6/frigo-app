@@ -1,6 +1,7 @@
 package com.frigopro.app.data
 
 import kotlinx.coroutines.flow.Flow
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 
@@ -24,6 +25,9 @@ class InterventionRepository(private val dao: InterventionDao) {
     fun observer(id: String): Flow<Intervention?> = dao.observer(id)
 
     /** La semaine du lundi [debut] au dimanche qui suit, pour le planning. */
+    /** Toutes les interventions : le registre des fluides y lit leurs dates. */
+    fun observerToutes(): Flow<List<Intervention>> = dao.observerToutes()
+
     fun observerSemaine(debut: LocalDate): Flow<List<Intervention>> =
         dao.observerPeriode(debut, debut.plusDays(6))
 
@@ -46,6 +50,11 @@ class InterventionRepository(private val dao: InterventionDao) {
      * le technicien qui lance son chrono est arrivé, et lui demander de le dire
      * une seconde fois serait du travail pour rien.
      *
+     * Une intervention **close ne se relance pas** : la clôture a arrêté le
+     * temps et attribué la référence, et un chronomètre reparti derrière elle
+     * ferait diverger le temps du compte-rendu signé de celui qu'on facturerait.
+     * Le dépôt refuse plutôt que de compter sur l'écran pour cacher le bouton.
+     *
      * @param maintenant passé en paramètre plutôt que lu de l'horloge, pour que
      *   le comportement soit éprouvable seconde par seconde.
      */
@@ -53,6 +62,7 @@ class InterventionRepository(private val dao: InterventionDao) {
         intervention: Intervention,
         maintenant: Instant = Instant.now(),
     ): Intervention {
+        if (intervention.statut.close) return intervention
         val chrono = intervention.chrono.basculer(maintenant)
         val statut = if (chrono.enMarche && intervention.statut == StatutIntervention.PLANIFIEE) {
             StatutIntervention.EN_COURS
@@ -60,6 +70,20 @@ class InterventionRepository(private val dao: InterventionDao) {
             intervention.statut
         }
         val misAJour = intervention.copy(chrono = chrono, statut = statut)
+        enregistrer(misAJour)
+        return misAJour
+    }
+
+    /**
+     * Pose le temps passé à la main. Voir [Chrono.poser].
+     *
+     * Contrairement à [basculerChrono], le statut n'est **pas** touché : saisir
+     * une durée dit combien de temps le travail a pris, pas où il en est. Un
+     * technicien qui remplit son temps le soir pour trois interventions de la
+     * journée ne les rouvre pas en les chiffrant.
+     */
+    suspend fun poserTemps(intervention: Intervention, duree: Duration): Intervention {
+        val misAJour = intervention.copy(chrono = intervention.chrono.poser(duree))
         enregistrer(misAJour)
         return misAJour
     }

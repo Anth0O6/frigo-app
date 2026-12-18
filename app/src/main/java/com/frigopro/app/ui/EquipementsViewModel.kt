@@ -45,8 +45,38 @@ sealed interface DialogueEquipement {
 
     data class Renommage(val equipement: Equipement) : DialogueEquipement
 
+    /**
+     * Recopier une machine sous un autre nom.
+     *
+     * Elle passe par la même boîte que la création et le renommage, parce que
+     * c'est la même question — nommer, et refuser un doublon —, et elle s'ouvre
+     * sur le nom **proposé** par [nomDeCopie] : « Vitrine 1 » appelle
+     * « Vitrine 2 », et c'est tout l'intérêt sur un linéaire de douze meubles.
+     */
+    data class Duplication(val equipement: Equipement) : DialogueEquipement
+
     data class Suppression(val equipement: Equipement) : DialogueEquipement
 }
+
+/**
+ * Les machines cochées dans le parc d'un client : la première sélection multiple
+ * de l'application.
+ *
+ * Elle porte **un seul client**, et c'est une règle plutôt qu'une limite. Une
+ * zone est un endroit d'un site — « réserve » chez l'un n'est pas « réserve » chez
+ * l'autre —, et une sélection qui traverserait deux parcs rangerait des machines
+ * qu'on ne voit plus à l'écran au moment du geste. Un site est un client à part
+ * entière (`Client.parentId`), si bien que la règle vaut aussi entre deux magasins
+ * d'une même enseigne.
+ *
+ * Les identifiants et non les machines, pour la raison de la fiche ouverte : ce
+ * qu'on affiche vient toujours de la base, et une machine renommée pendant qu'on
+ * la tient cochée reste cochée sous son nouveau nom.
+ */
+data class SelectionParc(
+    val clientId: String,
+    val ids: Set<String> = emptySet(),
+)
 
 /**
  * Détient le parc de machines : la liste sous chaque client, la fiche ouverte,
@@ -179,12 +209,57 @@ class EquipementsViewModel(
     /** Photo affichée en plein écran, ou `null`. */
     val agrandie: StateFlow<Photo?> = _agrandie.asStateFlow()
 
+    /**
+     * Le groupe auquel revenir quand on ferme la fiche ouverte, `null` pour revenir
+     * au carnet.
+     *
+     * Retenu **au moment d'ouvrir**, depuis la machine qu'on ouvre, plutôt que lu
+     * dans [parc] au moment de fermer : `parc.value` n'est juste que tant qu'un
+     * écran le collecte, et un retour qui dépendrait de cela ramènerait au carnet
+     * le jour où l'écran ne l'observe plus. Le `parentId` d'une machine ne change
+     * jamais — une unité ne change pas de groupe —, si bien que la copie ne peut
+     * pas vieillir.
+     */
+    private var retour: String? = null
+
+    /**
+     * Ouvre la fiche d'une machine — groupe, monosplit ou unité.
+     *
+     * Une unité se referme **sur son groupe** et non sur le carnet : on l'ouvre
+     * depuis la fiche du groupe, pour photographier « Salon » puis « Chambre », et
+     * un retour qui ramenait au carnet obligeait à retrouver le groupe dans une
+     * liste de trois cents machines entre chaque unité. Le pas est le même quel
+     * que soit le chemin par lequel on est arrivé à l'unité : c'est son groupe
+     * qui la situe.
+     */
     fun onOuvrir(equipement: Equipement) {
-        _ouverte.value = equipement.id
+        ouvrir(equipement)
     }
 
+    /** Referme la fiche : sur son groupe pour une unité, sur le carnet sinon. */
     fun onFermer() {
+        val groupe = retour
+        retour = null
+        _ouverte.value = groupe
+    }
+
+    /**
+     * Ramène l'onglet au carnet, d'un geste : la fiche refermée **sans** repasser
+     * par le groupe d'une unité, et la sélection abandonnée.
+     *
+     * C'est ce que fait toucher l'onglet Clients déjà ouvert. [onFermer] défait
+     * une profondeur à la fois, ce qui est juste pour le retour système et faux
+     * ici : le geste dit « au début », pas « un cran plus haut ».
+     */
+    fun onRevenirAuCarnet() {
+        retour = null
         _ouverte.value = null
+        _selection.value = null
+    }
+
+    private fun ouvrir(equipement: Equipement) {
+        retour = equipement.parentId
+        _ouverte.value = equipement.id
     }
 
     fun onAjouterMachine(clientId: String) {
@@ -207,6 +282,17 @@ class EquipementsViewModel(
         _dialogue.value = DialogueEquipement.Renommage(equipement)
     }
 
+    /**
+     * Ouvre la boîte de duplication.
+     *
+     * Le geste est sur la **fiche ouverte** et non sur la carte du carnet, comme
+     * la suppression d'un client et pour une raison voisine : on duplique une
+     * machine après en avoir vérifié la plaque, et c'est la fiche qui la montre.
+     */
+    fun onDupliquerMachine(equipement: Equipement) {
+        _dialogue.value = DialogueEquipement.Duplication(equipement)
+    }
+
     fun onSupprimerMachine(equipement: Equipement) {
         _dialogue.value = DialogueEquipement.Suppression(equipement)
     }
@@ -223,10 +309,17 @@ class EquipementsViewModel(
         _dialogue.value = null
         viewModelScope.launch {
             when (ouvert) {
+                // Une machine créée depuis le carnet **s'ouvre aussitôt**, comme la
+                // copie : on la crée pour la photographier et lui donner sa
+                // plaque, et la laisser dans un parc de trois cents lignes
+                // obligeait à la chercher. Une unité, elle, reste sur la fiche du
+                // groupe d'où on l'a créée, où elle paraît dans la liste des
+                // unités : un bi-split se pose en deux saisies coup sur coup, et
+                // ouvrir chacune aurait demandé un retour entre les deux.
                 is DialogueEquipement.Creation -> {
                     val parent = ouvert.parent
                     if (parent == null) {
-                        equipements.trouverOuCreer(ouvert.clientId, nom)
+                        ouvrir(equipements.trouverOuCreer(ouvert.clientId, nom))
                     } else {
                         equipements.ajouterUnite(parent, nom)
                     }
@@ -235,20 +328,30 @@ class EquipementsViewModel(
                 is DialogueEquipement.Renommage ->
                     equipements.enregistrer(ouvert.equipement.copy(nom = nom))
 
+                // La copie est **ouverte aussitôt**, comme une gamme qu'on vient
+                // de créer : on duplique pour renseigner ce qui diffère — le
+                // numéro de série, qui n'est pas recopié —, et refermer sur le
+                // carnet aurait obligé à la retrouver dans une liste de trois
+                // cents machines.
+                is DialogueEquipement.Duplication ->
+                    ouvrir(equipements.dupliquer(ouvert.equipement, nom))
+
                 is DialogueEquipement.Suppression -> Unit
             }
         }
     }
 
     /**
-     * Supprime la machine et referme sa fiche. Les interventions passées gardent
-     * son nom : c'est le dépôt qui s'en charge.
+     * Supprime la machine et referme sa fiche — sur son groupe pour une unité.
+     * Les interventions passées gardent son nom : c'est le dépôt qui s'en charge.
      */
     fun onConfirmerSuppression() {
         val ouvert = _dialogue.value as? DialogueEquipement.Suppression ?: return
 
         _dialogue.value = null
-        if (_ouverte.value == ouvert.equipement.id) _ouverte.value = null
+        // Une unité supprimée referme sur son groupe, comme un retour : c'est de
+        // là qu'on l'avait ouverte, et c'est là qu'on vérifie qu'elle est partie.
+        if (_ouverte.value == ouvert.equipement.id) onFermer()
         viewModelScope.launch { equipements.supprimer(ouvert.equipement.id) }
     }
 
@@ -260,6 +363,87 @@ class EquipementsViewModel(
      */
     fun onEnregistrerFiche(equipement: Equipement) {
         viewModelScope.launch { equipements.enregistrer(equipement) }
+    }
+
+    // — La sélection dans le parc d'un client ——————————————————————————————
+
+    private val _selection = MutableStateFlow<SelectionParc?>(null)
+
+    /**
+     * La sélection en cours, ou `null` hors du mode sélection.
+     *
+     * Tenue ici et non dans l'écran : le retour système doit la défaire avant
+     * toute autre chose, et c'est la route qui porte le `BackHandler` — un état
+     * posé dans la carte d'un client aurait été hors de sa portée.
+     */
+    val selection: StateFlow<SelectionParc?> = _selection.asStateFlow()
+
+    /** Entre en sélection sur le parc de ce client, rien de coché : le bouton visible. */
+    fun onSelectionner(clientId: String) {
+        _selection.value = SelectionParc(clientId)
+    }
+
+    /**
+     * Entre en sélection **avec cette machine cochée** : l'appui long.
+     *
+     * Il double le bouton « Sélectionner » plutôt que de le remplacer — un appui
+     * long ne s'annonce pas et se perd avec des gants —, et il coche la machine
+     * touchée parce que c'est elle que le doigt désignait.
+     */
+    fun onSelectionnerDepuis(equipement: Equipement) {
+        _selection.value = SelectionParc(equipement.clientId, setOf(equipement.id))
+    }
+
+    /** Coche ou décoche une machine. Celle d'un autre client est ignorée. */
+    fun onBasculerSelection(equipement: Equipement) {
+        val courante = _selection.value ?: return
+        if (equipement.clientId != courante.clientId) return
+        val ids = if (equipement.id in courante.ids) {
+            courante.ids - equipement.id
+        } else {
+            courante.ids + equipement.id
+        }
+        _selection.value = courante.copy(ids = ids)
+    }
+
+    /**
+     * Coche toutes ces machines — celles que l'écran montre, filtre compris.
+     *
+     * « Tout » veut dire **ce qu'on voit** : on filtre « vitrine », on coche tout,
+     * et ce sont les vitrines qui sont cochées, pas le parc entier dont la plupart
+     * des lignes sont hors de l'écran. Les machines d'un autre client sont
+     * écartées, pour la règle de [SelectionParc].
+     */
+    fun onSelectionnerTout(machines: List<Equipement>) {
+        val courante = _selection.value ?: return
+        val siennes = machines.filter { it.clientId == courante.clientId }.map { it.id }
+        _selection.value = courante.copy(ids = courante.ids + siennes)
+    }
+
+    /** Décoche ces machines, les autres restant cochées : le pendant de « Tout ». */
+    fun onDeselectionner(machines: List<Equipement>) {
+        val courante = _selection.value ?: return
+        _selection.value = courante.copy(ids = courante.ids - machines.map { it.id }.toSet())
+    }
+
+    fun onQuitterSelection() {
+        _selection.value = null
+    }
+
+    /**
+     * Range la sélection dans une zone — ou l'en retire, si [zone] est vide — et
+     * quitte le mode sélection.
+     *
+     * Le mode se referme **sur le geste** : la sélection a servi, et la garder
+     * ouverte inviterait à lui appliquer par mégarde le geste suivant. Une
+     * sélection vide n'écrit rien et reste ouverte, puisqu'il n'y avait rien à
+     * ranger.
+     */
+    fun onDonnerZone(zone: String) {
+        val courante = _selection.value ?: return
+        if (courante.ids.isEmpty()) return
+        _selection.value = null
+        viewModelScope.launch { equipements.ranger(courante.ids, zone) }
     }
 
     /** Le fichier que l'application d'appareil photo va remplir. */

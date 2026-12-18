@@ -520,3 +520,655 @@ val MIGRATION_9_10: Migration = object : Migration(9, 10) {
         db.execSQL("ALTER TABLE `parametres` ADD COLUMN `cleItineraire` TEXT NOT NULL DEFAULT ''")
     }
 }
+
+/**
+ * Version 11 : la clé d'itinéraire quitte les réglages.
+ *
+ * Elle n'a plus de raison d'être : le calcul passe désormais par un relais qui
+ * tient la clé (voir `relais/`), et l'utilisateur n'a rien à saisir. La lui
+ * demander était la première version de cette fonctionnalité, et c'était une
+ * erreur de conception — personne n'ouvre un compte sur une console d'API pour
+ * saisir un kilométrage, si bien que le calcul automatique n'aurait jamais servi.
+ *
+ * **Une colonne qui disparaît impose de reconstruire la table** : `DROP COLUMN`
+ * n'existe dans SQLite que depuis la version 3.35, absente des appareils
+ * couverts par `minSdk 26`. C'est peu coûteux ici — `parametres` n'a qu'une
+ * ligne — mais l'ordre compte : créer la nouvelle table, recopier, détruire
+ * l'ancienne, renommer.
+ *
+ * Ne pas la supprimer aurait laissé en base un champ de **credential** que plus
+ * rien ne lit ni n'efface. Une clé oubliée dans une colonne morte est une clé
+ * qui traîne.
+ */
+val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `parametres_neuf` (" +
+                "`id` INTEGER NOT NULL, `technicien` TEXT NOT NULL, " +
+                "`attestation` TEXT NOT NULL, `themeSombre` INTEGER NOT NULL, " +
+                "`modeGants` INTEGER NOT NULL, `chronoAuto` INTEGER NOT NULL, " +
+                "`tauxHoraire` REAL NOT NULL, `tauxTva` REAL NOT NULL, " +
+                "`assujettiTva` INTEGER NOT NULL, `entreprise` TEXT NOT NULL, " +
+                "`entrepriseAdresse` TEXT NOT NULL, `entrepriseTelephone` TEXT NOT NULL, " +
+                "`entrepriseEmail` TEXT NOT NULL, `entrepriseSiret` TEXT NOT NULL, " +
+                "`logoFichier` TEXT, `adresseDepart` TEXT NOT NULL, " +
+                "`modeDeplacement` TEXT NOT NULL, `prixKm` REAL NOT NULL, " +
+                "`prixHeureTrajet` REAL NOT NULL, `minimumDeplacement` REAL NOT NULL, " +
+                "`refacturerPeages` INTEGER NOT NULL, `derniereSauvegardeLe` INTEGER, " +
+                "`modifieLe` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "INSERT INTO `parametres_neuf` (" +
+                "`id`, `technicien`, `attestation`, `themeSombre`, `modeGants`, " +
+                "`chronoAuto`, `tauxHoraire`, `tauxTva`, `assujettiTva`, `entreprise`, " +
+                "`entrepriseAdresse`, `entrepriseTelephone`, `entrepriseEmail`, " +
+                "`entrepriseSiret`, `logoFichier`, `adresseDepart`, `modeDeplacement`, " +
+                "`prixKm`, `prixHeureTrajet`, `minimumDeplacement`, `refacturerPeages`, " +
+                "`derniereSauvegardeLe`, `modifieLe`) " +
+                "SELECT `id`, `technicien`, `attestation`, `themeSombre`, `modeGants`, " +
+                "`chronoAuto`, `tauxHoraire`, `tauxTva`, `assujettiTva`, `entreprise`, " +
+                "`entrepriseAdresse`, `entrepriseTelephone`, `entrepriseEmail`, " +
+                "`entrepriseSiret`, `logoFichier`, `adresseDepart`, `modeDeplacement`, " +
+                "`prixKm`, `prixHeureTrajet`, `minimumDeplacement`, `refacturerPeages`, " +
+                "`derniereSauvegardeLe`, `modifieLe` FROM `parametres`",
+        )
+        db.execSQL("DROP TABLE `parametres`")
+        db.execSQL("ALTER TABLE `parametres_neuf` RENAME TO `parametres`")
+    }
+}
+
+/**
+ * Version 12 : la facturation.
+ *
+ * Deux tables neuves et deux colonnes sur les réglages — que des ajouts, donc
+ * rien à reconstruire. `factures` porte un `interventionId` et un `devisId` tous
+ * deux nullables, parce qu'une facture vient de l'un **ou** de l'autre : d'une
+ * intervention terminée pour le dépannage imprévu, d'un devis accepté pour le
+ * chantier annoncé, et de rien du tout quand elle est saisie à la main.
+ *
+ * Les défauts posés ici disent quelque chose, comme ceux de [MIGRATION_9_10] :
+ *
+ * - `delaiPaiementJours` à **30**, le délai supplétif du code de commerce —
+ *   celui qui s'applique quand rien n'a été convenu. C'est le seul défaut du
+ *   projet qui soit une valeur réglementaire plutôt qu'un choix.
+ * - `tauxPenalitesRetard` à **zéro**, qui veut dire « non fixé » et non « pas de
+ *   pénalités » : faute de taux convenu, c'est le taux légal qui s'applique de
+ *   plein droit, et le document le mentionne ainsi. Y mettre un chiffre inventé
+ *   l'aurait fait partir chez un client sans que personne ne l'ait relu.
+ */
+val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `factures` (" +
+                "`id` TEXT NOT NULL, `numero` TEXT NOT NULL, `clientId` TEXT, " +
+                "`clientNom` TEXT NOT NULL, `clientAdresse` TEXT NOT NULL, " +
+                "`interventionId` TEXT, `devisId` TEXT, `equipementNom` TEXT NOT NULL, " +
+                "`objet` TEXT NOT NULL, `statut` TEXT NOT NULL, `tauxTva` REAL NOT NULL, " +
+                "`tvaOfferte` INTEGER NOT NULL, `assujettiTva` INTEGER NOT NULL, " +
+                "`emiseLe` TEXT, `echeanceLe` TEXT, `tauxPenalites` REAL NOT NULL, " +
+                "`payeeLe` TEXT, `relanceeLe` TEXT, `modifieLe` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`))",
+        )
+        // Les index sont aussi obligatoires que les tables : Room valide le
+        // schéma entier à l'ouverture et refuse une base qui n'y correspond pas.
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_factures_clientId` ON `factures` (`clientId`)")
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_factures_interventionId` " +
+                "ON `factures` (`interventionId`)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_factures_devisId` ON `factures` (`devisId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `lignes_facture` (" +
+                "`id` TEXT NOT NULL, `factureId` TEXT NOT NULL, " +
+                "`designation` TEXT NOT NULL, `quantite` REAL NOT NULL, " +
+                "`unite` TEXT NOT NULL, `prixUnitaire` REAL NOT NULL, " +
+                "`offerte` INTEGER NOT NULL, `rang` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_lignes_facture_factureId` " +
+                "ON `lignes_facture` (`factureId`)",
+        )
+
+        db.execSQL(
+            "ALTER TABLE `parametres` ADD COLUMN `delaiPaiementJours` " +
+                "INTEGER NOT NULL DEFAULT 30",
+        )
+        db.execSQL(
+            "ALTER TABLE `parametres` ADD COLUMN `tauxPenalitesRetard` " +
+                "REAL NOT NULL DEFAULT 0",
+        )
+    }
+}
+
+/**
+ * Les sites d'un client, et la sous-traitance.
+ *
+ * Trois colonnes, aucune table, rien à reconstruire — et c'est le signe que le
+ * modèle se prêtait à ces deux besoins. Un site est un client rattaché à un
+ * autre (`clients.parentId`, le motif des unités de multi-split), et les
+ * machines n'ont rien à changer puisqu'elles pendent déjà d'un `clientId`.
+ *
+ * `clientFactureId` arrive **nullable**, et c'est ce qui rend justes toutes les
+ * interventions déjà saisies sans les toucher : `null` veut dire « facturé à
+ * celui chez qui on est allé », qui est le cas ordinaire et ce qu'elles
+ * disaient déjà. Sa copie arrive à la chaîne vide, comme les autres copies de
+ * ce schéma.
+ *
+ * L'index sur `parentId` est aussi obligatoire que la colonne : Room valide le
+ * schéma entier à l'ouverture, et l'entité le déclare.
+ */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `clients` ADD COLUMN `parentId` TEXT")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_clients_parentId` ON `clients` (`parentId`)")
+
+        db.execSQL("ALTER TABLE `interventions` ADD COLUMN `clientFactureId` TEXT")
+        db.execSQL(
+            "ALTER TABLE `interventions` ADD COLUMN `clientFactureNom` " +
+                "TEXT NOT NULL DEFAULT ''",
+        )
+    }
+}
+
+/**
+ * Le magasin : fournisseurs, articles, et les deux stocks.
+ *
+ * Trois tables neuves, aucune reconstruction — mais **cinq index**, et ils sont
+ * aussi obligatoires que les tables : Room valide le schéma entier à
+ * l'ouverture, et une migration qui passe sans eux fait échouer le démarrage
+ * suivant.
+ *
+ * L'index de `stocks` est le seul **unique** du projet, et il porte une règle
+ * plutôt qu'une optimisation : un article n'a qu'une ligne par lieu. Deux lignes
+ * « atelier » pour le même article donneraient deux comptes contradictoires, et
+ * rien à l'écran ne dirait lequel est le bon. La base le refuse donc, plutôt que
+ * de compter sur le dépôt pour n'en créer qu'une.
+ *
+ * Les prix arrivent à **zéro**, comme le catalogue de prestations et les tarifs
+ * de déplacement, et pour la même raison : un prix inventé partirait chez un
+ * vrai client sans que personne ne l'ait relu. Zéro se voit et appelle une
+ * correction. Le `minimum` d'un stock à zéro veut dire « pas de seuil » et non
+ * « seuil à zéro » — sans quoi tout article épuisé alerterait, y compris celui
+ * qu'on ne tient délibérément pas en stock.
+ */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `fournisseurs` (" +
+                "`id` TEXT NOT NULL, `nom` TEXT NOT NULL, `categorie` TEXT NOT NULL, " +
+                "`telephone` TEXT NOT NULL, `email` TEXT NOT NULL, " +
+                "`adresse` TEXT NOT NULL, `ville` TEXT NOT NULL, " +
+                "`siteCatalogue` TEXT NOT NULL, `prefere` INTEGER NOT NULL, " +
+                "`notes` TEXT NOT NULL, `modifieLe` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_fournisseurs_categorie` " +
+                "ON `fournisseurs` (`categorie`)",
+        )
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `articles` (" +
+                "`id` TEXT NOT NULL, `reference` TEXT NOT NULL, " +
+                "`designation` TEXT NOT NULL, `fournisseurId` TEXT, " +
+                "`fournisseurNom` TEXT NOT NULL, `prixAchat` REAL NOT NULL, " +
+                "`prixVente` REAL NOT NULL, `unite` TEXT NOT NULL, " +
+                "`modifieLe` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_articles_fournisseurId` " +
+                "ON `articles` (`fournisseurId`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_articles_reference` " +
+                "ON `articles` (`reference`)",
+        )
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `stocks` (" +
+                "`id` TEXT NOT NULL, `articleId` TEXT NOT NULL, `lieu` TEXT NOT NULL, " +
+                "`quantite` REAL NOT NULL, `minimum` REAL NOT NULL, " +
+                "`modifieLe` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_stocks_articleId_lieu` " +
+                "ON `stocks` (`articleId`, `lieu`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_stocks_articleId` ON `stocks` (`articleId`)",
+        )
+    }
+}
+
+/**
+ * Le prix dégressif par rang d'unité.
+ *
+ * Une table, un index, aucune colonne ajoutée — et c'est le signe que le
+ * catalogue s'y prêtait : le prix du rang 1 est déjà `prestations.prixUnitaire`,
+ * et un palier `aPartirDe = 1` aurait dupliqué cette valeur pour la faire
+ * diverger au premier changement de tarif.
+ *
+ * Le prix arrive à **zéro** comme partout ailleurs dans ce schéma : un tarif
+ * inventé partirait chez un vrai client sans que personne ne l'ait relu, et zéro
+ * se voit.
+ */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `paliers_prestation` (" +
+                "`id` TEXT NOT NULL, `prestationId` TEXT NOT NULL, " +
+                "`aPartirDe` INTEGER NOT NULL, `prixUnitaire` REAL NOT NULL, " +
+                "`modifieLe` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_paliers_prestation_prestationId` " +
+                "ON `paliers_prestation` (`prestationId`)",
+        )
+    }
+}
+
+/**
+ * Ce qu'une intervention coûte : trois colonnes, aucune table.
+ *
+ * Les deux prix d'achat sont **recopiés sur la ligne** plutôt que lus dans le
+ * magasin au moment du calcul, et c'est la même règle que le taux de TVA d'une
+ * facture : une intervention de mars doit rester chiffrable en mars. Une hausse
+ * du tarif fournisseur en juin ne doit pas réécrire la marge qu'on a réellement
+ * faite — sur un fluide dont le prix a doublé en un an, l'écart n'est pas
+ * anecdotique.
+ *
+ * `coutHoraireInterne` arrive à **zéro**, qui veut dire « non renseigné » et non
+ * « une heure ne coûte rien ». C'est le même choix que le taux de pénalités, et
+ * pour la même raison : un chiffre inventé ici donnerait une marge fausse, et une
+ * marge fausse se paie sur la tarification de l'année suivante. L'écran réclame
+ * la valeur plutôt que d'afficher un résultat flatteur.
+ */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "ALTER TABLE `pieces_posees` ADD COLUMN `prixAchat` REAL NOT NULL DEFAULT 0",
+        )
+        db.execSQL(
+            "ALTER TABLE `mouvements_fluide` ADD COLUMN `prixAchatKg` REAL NOT NULL DEFAULT 0",
+        )
+        db.execSQL(
+            "ALTER TABLE `parametres` ADD COLUMN `coutHoraireInterne` REAL NOT NULL DEFAULT 0",
+        )
+    }
+}
+
+/**
+ * Le matériel chiffré sur un devis, et ce qu'il rapporte.
+ *
+ * Trois colonnes, aucune table : le magasin existait déjà, le catalogue de
+ * prestations aussi, et il ne manquait que la porte entre le magasin et le
+ * devis — plus de quoi savoir ce que la ligne a coûté une fois posée.
+ *
+ * `prixAchat` est ajouté aux **deux** tables de lignes, et pas seulement à celle
+ * des devis. Un devis accepté devient une facture en recopiant ses lignes ; sans
+ * la colonne côté facture, le coût se serait perdu exactement au moment où le
+ * document devient celui qui compte. Zéro y veut dire « pas de matériel » ou
+ * « coût inconnu », jamais « gratuit » — la marge se déclare alors non
+ * chiffrable.
+ *
+ * `coefficientMateriel` arrive à **zéro**, qui veut dire « non réglé » et non
+ * « coefficient nul » : un coefficient inventé partirait chez un vrai client
+ * sans que personne ne l'ait relu, et un coefficient à zéro poserait des lignes
+ * à zéro euro. Même choix que le taux de pénalités et le coût horaire interne,
+ * et pour la même raison.
+ */
+val MIGRATION_16_17 = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "ALTER TABLE `lignes_devis` ADD COLUMN `prixAchat` REAL NOT NULL DEFAULT 0",
+        )
+        db.execSQL(
+            "ALTER TABLE `lignes_facture` ADD COLUMN `prixAchat` REAL NOT NULL DEFAULT 0",
+        )
+        db.execSQL(
+            "ALTER TABLE `parametres` ADD COLUMN `coefficientMateriel` REAL NOT NULL DEFAULT 0",
+        )
+    }
+}
+
+/**
+ * Le plan de maintenance préventive : quatre tables, **six index**, aucune
+ * reconstruction — et c'est le signe que le modèle s'y prêtait.
+ *
+ * L'index unique d'`affectations_gamme` est le **deuxième du projet**, après celui
+ * des stocks, et il porte une règle plutôt qu'une optimisation : deux affectations
+ * de la même gamme à la même machine donneraient deux échéances contradictoires
+ * sans que rien ne dise laquelle est bonne. La base le refuse, plutôt que de
+ * compter sur le dépôt pour y penser.
+ *
+ * Les quatre tables arrivent **vides**, et il n'y a donc aucun défaut à justifier :
+ * les points d'une visite mensuelle sont ceux d'un contrat et d'un site, pas ceux
+ * d'un métier, et en livrer d'office aurait fait cocher des points que personne
+ * n'a relus. Même raison que la liste des types d'intervention, vide au premier
+ * lancement.
+ *
+ * `releves_gamme.equipementId` et `gammeId` sont **nullables** à dessein : une
+ * ligne de ce journal est la preuve qu'une maintenance contractuelle a été faite,
+ * et supprimer une gamme ou ranger l'inventaire coupe le lien sans effacer
+ * l'histoire. Les intitulés sont recopiés sur la ligne pour qu'elle reste lisible.
+ */
+val MIGRATION_17_18 = object : Migration(17, 18) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `gammes` (" +
+                "`id` TEXT NOT NULL, `libelle` TEXT NOT NULL, " +
+                "`periodicite` TEXT NOT NULL, `rang` INTEGER NOT NULL, " +
+                "`modifieLe` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `points_gamme` (" +
+                "`id` TEXT NOT NULL, `gammeId` TEXT NOT NULL, " +
+                "`libelle` TEXT NOT NULL, `rang` INTEGER NOT NULL, " +
+                "`modifieLe` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_points_gamme_gammeId` " +
+                "ON `points_gamme` (`gammeId`)",
+        )
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `affectations_gamme` (" +
+                "`id` TEXT NOT NULL, `equipementId` TEXT NOT NULL, " +
+                "`gammeId` TEXT NOT NULL, `depuisLe` TEXT NOT NULL, " +
+                "`modifieLe` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                "`index_affectations_gamme_equipementId_gammeId` " +
+                "ON `affectations_gamme` (`equipementId`, `gammeId`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_affectations_gamme_gammeId` " +
+                "ON `affectations_gamme` (`gammeId`)",
+        )
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `releves_gamme` (" +
+                "`id` TEXT NOT NULL, `equipementId` TEXT, " +
+                "`equipementNom` TEXT NOT NULL, `gammeId` TEXT, " +
+                "`gammeLibelle` TEXT NOT NULL, `periodicite` TEXT NOT NULL, " +
+                "`faitLe` TEXT NOT NULL, `technicienId` TEXT, " +
+                "`technicienNom` TEXT NOT NULL, `notes` TEXT NOT NULL, " +
+                "`interventionId` TEXT, `modifieLe` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_releves_gamme_equipementId` " +
+                "ON `releves_gamme` (`equipementId`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_releves_gamme_gammeId` " +
+                "ON `releves_gamme` (`gammeId`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_releves_gamme_faitLe` " +
+                "ON `releves_gamme` (`faitLe`)",
+        )
+    }
+}
+
+/**
+ * La zone d'une machine : **une colonne, et rien d'autre**.
+ *
+ * C'est la plus petite migration du projet, et c'est le signe que le modèle s'y
+ * prêtait : une zone est une étiquette sur une machine, pas une entité. Elle
+ * n'a donc ni table, ni index — on ne cherche jamais « toutes les machines de
+ * la toiture » en SQL, le parc tient en mémoire et le filtrage comme le
+ * groupement se font côté Kotlin, exactement comme le tri du carnet.
+ *
+ * Le défaut `''` veut dire **non rangée**, et c'est ce qui rend juste tout parc
+ * déjà saisi sans le toucher : une machine d'avant la migration n'est pas dans
+ * une zone qui s'appellerait « vide », elle n'est dans aucune zone, et l'écran
+ * la range sous « Sans zone » plutôt que de la perdre.
+ *
+ * L'entité, elle, **ne déclare pas** ce défaut : Room ne compare un défaut que
+ * lorsqu'il vient de l'entité, si bien qu'un défaut côté base qu'aucune entité
+ * ne déclare est ignoré à la validation. C'est déjà le cas des colonnes de tarif
+ * de [MIGRATION_9_10] et des deux colonnes de [MIGRATION_11_12].
+ */
+val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `equipements` ADD COLUMN `zone` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/**
+ * Les deux fournisseurs d'accessoires, et le catalogue qui va avec — **sans un
+ * seul prix**.
+ *
+ * Même dispositif que [SQL_CATALOGUE_INITIAL] : deux chemins posent les mêmes
+ * lignes, la migration pour un téléphone déjà garni et `onCreate` pour une
+ * installation neuve, et ils partagent donc le même SQL. Identifiants stables,
+ * `INSERT OR IGNORE` : l'insertion est rejouable, et restaurer une sauvegarde
+ * faite ailleurs retrouve les mêmes lignes au lieu d'en créer quarante de plus.
+ *
+ * ## Pourquoi aucun prix, alors que c'est ce qu'on venait chercher
+ *
+ * Un prix de distributeur **n'est pas une donnée publique**. Ce que Richardson
+ * ou GFF facturent est le tarif du fabricant moins une remise négociée qui
+ * dépend du compte ; un chiffre pris ailleurs serait faux de plusieurs dizaines
+ * de pour cent, dans le sens qui rogne la marge sans que rien ne le signale. Et
+ * la couronne de cuivre est une **matière première** dont le prix suit le cours
+ * du métal : figé ici, il serait faux avant la fin du mois. C'est la règle que
+ * tout le projet applique déjà au catalogue de prestations et au GWP d'un fluide
+ * inconnu — une ligne à zéro se voit et appelle une correction, un prix inventé
+ * part chez un vrai client sans que personne ne l'ait relu.
+ *
+ * ## Ni référence, ni fournisseur par article
+ *
+ * [Article.reference] reste vide pour la même raison, en plus bête : une
+ * référence inventée se dicte au téléphone à une agence qui ne la connaît pas,
+ * et coûte l'appel. [Article.fournisseurNom] aussi, et c'est le point le moins
+ * évident : les deux enseignes vendent **toutes** ces familles, si bien que
+ * trancher maintenant serait afficher à l'écran une certitude qu'on n'a pas. Un
+ * prix et son fournisseur arrivent ensemble — celui du tarif d'où le prix est
+ * tiré —, et c'est au remplissage que les deux se posent.
+ *
+ * Ce qui est **su** est en revanche posé : les deux fournisseurs, avec
+ * l'adresse de leur catalogue en ligne. C'est la position du projet depuis le
+ * début — *le catalogue d'un fournisseur est un lien, pas un import* — et le
+ * lien est ici la seule façon honnête de donner le prix du jour.
+ *
+ * ## La désignation porte sa famille d'abord
+ *
+ * `MaterielRepository.magasin` trie par désignation avec un collateur français,
+ * et c'est le seul ordre que l'écran connaît. « Goulotte clim 80x60 — angle
+ * plat » regroupe donc la famille, là où « Angle plat pour goulotte 80x60 »
+ * l'aurait dispersée entre les A et les G. Les sections et les diamètres sont
+ * ceux du commerce courant, à reprendre sur le tarif du fournisseur retenu : une
+ * désignation se corrige d'un renommage, et elle se lit — au contraire d'un prix.
+ */
+internal const val SQL_FOURNISSEURS_ACCESSOIRES: String =
+    "INSERT OR IGNORE INTO `fournisseurs` (`id`, `nom`, `categorie`, " +
+    "`telephone`, `email`, `adresse`, `ville`, `siteCatalogue`, `prefere`, " +
+    "`notes`, `modifieLe`) VALUES ('four-richardson', 'Richardson', 'MATERIEL', " +
+    "'', '', '', '', 'https://www.richardson.fr', 0, '', 0),('four-gff', 'GFF', " +
+    "'MATERIEL', '', '', '', '', 'https://www.gff.fr', 0, '', 0)"
+
+/** Les accessoires eux-mêmes. Voir [SQL_FOURNISSEURS_ACCESSOIRES]. */
+internal const val SQL_ACCESSOIRES_INITIAUX: String =
+    "INSERT OR IGNORE INTO `articles` (`id`, `reference`, `designation`, " +
+    "`fournisseurId`, `fournisseurNom`, `prixAchat`, `prixVente`, `unite`, " +
+    "`modifieLe`) VALUES ('acc-01', '', 'Goulotte clim 60x45 — barre 2 m', " +
+    "NULL, '', 0.0, 0.0, 'barre', 0),('acc-02', '', 'Goulotte clim 80x60 — " +
+    "barre 2 m', NULL, '', 0.0, 0.0, 'barre', 0),('acc-03', '', 'Goulotte clim " +
+    "80x60 — angle plat', NULL, '', 0.0, 0.0, 'u', 0),('acc-04', '', 'Goulotte " +
+    "clim 80x60 — angle intérieur', NULL, '', 0.0, 0.0, 'u', 0),('acc-05', '', " +
+    "'Goulotte clim 80x60 — angle extérieur', NULL, '', 0.0, 0.0, 'u', " +
+    "0),('acc-06', '', 'Goulotte clim 80x60 — embout de finition', NULL, '', " +
+    "0.0, 0.0, 'u', 0),('acc-07', '', 'Goulotte clim 80x60 — manchon de " +
+    "jonction', NULL, '', 0.0, 0.0, 'u', 0),('acc-08', '', 'Goulotte clim 80x60 " +
+    "— traversée de mur', NULL, '', 0.0, 0.0, 'u', 0),('acc-09', '', 'Goulotte " +
+    "clim 110x75 — barre 2 m', NULL, '', 0.0, 0.0, 'barre', 0),('acc-10', '', " +
+    "'Goulotte clim 110x75 — angle plat', NULL, '', 0.0, 0.0, 'u', " +
+    "0),('acc-11', '', 'Goulotte clim 110x75 — angle intérieur', NULL, '', 0.0, " +
+    "0.0, 'u', 0),('acc-12', '', 'Goulotte clim 110x75 — angle extérieur', " +
+    "NULL, '', 0.0, 0.0, 'u', 0),('acc-13', '', 'Goulotte clim 110x75 — embout " +
+    "de finition', NULL, '', 0.0, 0.0, 'u', 0),('acc-14', '', 'Goulotte clim " +
+    "110x75 — manchon de jonction', NULL, '', 0.0, 0.0, 'u', 0),('acc-15', '', " +
+    "'Goulotte clim 110x75 — traversée de mur', NULL, '', 0.0, 0.0, 'u', " +
+    "0),('acc-16', '', 'Cuivre frigorifique 1/4 — couronne 25 m', NULL, '', " +
+    "0.0, 0.0, 'couronne', 0),('acc-17', '', 'Cuivre frigorifique 3/8 — " +
+    "couronne 25 m', NULL, '', 0.0, 0.0, 'couronne', 0),('acc-18', '', 'Cuivre " +
+    "frigorifique 1/2 — couronne 25 m', NULL, '', 0.0, 0.0, 'couronne', " +
+    "0),('acc-19', '', 'Cuivre frigorifique 5/8 — couronne 25 m', NULL, '', " +
+    "0.0, 0.0, 'couronne', 0),('acc-20', '', 'Cuivre frigorifique 3/4 — " +
+    "couronne 25 m', NULL, '', 0.0, 0.0, 'couronne', 0),('acc-21', '', 'Liaison " +
+    "pré-isolée 1/4-3/8 — couronne 25 m', NULL, '', 0.0, 0.0, 'couronne', " +
+    "0),('acc-22', '', 'Liaison pré-isolée 1/4-1/2 — couronne 25 m', NULL, '', " +
+    "0.0, 0.0, 'couronne', 0),('acc-23', '', 'Liaison pré-isolée — manchon " +
+    "isolant', NULL, '', 0.0, 0.0, 'm', 0),('acc-24', '', 'Pompe de relevage — " +
+    "pompe seule', NULL, '', 0.0, 0.0, 'u', 0),('acc-25', '', 'Pompe de " +
+    "relevage — avec réservoir', NULL, '', 0.0, 0.0, 'u', 0),('acc-26', '', " +
+    "'Pompe de relevage — encastrable en goulotte', NULL, '', 0.0, 0.0, 'u', " +
+    "0),('acc-27', '', 'Pompe de relevage — tube de refoulement', NULL, '', " +
+    "0.0, 0.0, 'm', 0),('acc-28', '', 'Condensats — flexible annelé Ø16', NULL, " +
+    "'', 0.0, 0.0, 'm', 0),('acc-29', '', 'Condensats — siphon', NULL, '', 0.0, " +
+    "0.0, 'u', 0),('acc-30', '', 'Condensats — manchon de raccordement Ø16', " +
+    "NULL, '', 0.0, 0.0, 'u', 0),('acc-31', '', 'Support groupe extérieur — " +
+    "châssis de sol', NULL, '', 0.0, 0.0, 'u', 0),('acc-32', '', 'Support " +
+    "groupe extérieur — console murale, la paire', NULL, '', 0.0, 0.0, 'paire', " +
+    "0),('acc-33', '', 'Support groupe extérieur — plots antivibratiles, le " +
+    "jeu', NULL, '', 0.0, 0.0, 'jeu', 0),('acc-34', '', 'Support groupe " +
+    "extérieur — rail de fixation', NULL, '', 0.0, 0.0, 'u', 0),('acc-35', '', " +
+    "'Finition — passe-mur et rosace', NULL, '', 0.0, 0.0, 'u', 0),('acc-36', " +
+    "'', 'Finition — mastic d''étanchéité', NULL, '', 0.0, 0.0, 'u', " +
+    "0),('acc-37', '', 'Fixation — collier pour tube frigorifique', NULL, '', " +
+    "0.0, 0.0, 'u', 0),('acc-38', '', 'Nettoyant évaporateur et condenseur — " +
+    "aérosol', NULL, '', 0.0, 0.0, 'u', 0)"
+
+/**
+ * Pose les deux fournisseurs et leurs accessoires, d'un seul endroit.
+ *
+ * Deux `execSQL` que la migration et `onCreate` doivent appeler tous les deux :
+ * les réunir ici évite qu'un des deux chemins n'en oublie un, qui est exactement
+ * l'écart qu'on ne découvre que chez l'utilisateur.
+ */
+internal fun poserCatalogueAccessoires(db: SupportSQLiteDatabase) {
+    db.execSQL(SQL_FOURNISSEURS_ACCESSOIRES)
+    db.execSQL(SQL_ACCESSOIRES_INITIAUX)
+}
+
+/**
+ * Le catalogue d'accessoires : **aucune colonne, aucune table, que des lignes**.
+ *
+ * C'est la première migration du projet qui ne touche pas au schéma. Elle
+ * n'apporte que des données, et c'est pourtant bien une migration qu'il faut :
+ * `onCreate` ne s'exécute qu'à la création du fichier, si bien qu'un téléphone
+ * déjà installé n'aurait jamais rien reçu. Le schéma étant inchangé, l'empreinte
+ * d'identité de la base est **la même qu'en 19** — seul le numéro de version
+ * bouge.
+ *
+ * Elle est **rejouable** et n'écrase rien : `INSERT OR IGNORE` sur des
+ * identifiants stables laisse en place une ligne que le technicien aurait déjà
+ * corrigée, et c'est ce qui compte ici — ces lignes sont faites pour recevoir un
+ * prix, et une migration qui repasserait dessus l'effacerait.
+ */
+val MIGRATION_19_20 = object : Migration(19, 20) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        poserCatalogueAccessoires(db)
+    }
+}
+
+/**
+ * Le détecteur de fuite fixe d'une machine : **une colonne, et rien d'autre** —
+ * le même cas exact que [MIGRATION_18_19].
+ *
+ * Le règlement 517/2014 (art. 4 § 3) double l'intervalle des contrôles
+ * d'étanchéité d'une machine qui en porte un, et `PeriodiciteControle.pour`
+ * savait déjà le calculer ; seul l'outil F-Gas pouvait pourtant poser la
+ * question, faute de champ sur la machine. L'accueil et la fiche retenaient donc
+ * toujours la périodicité la plus exigeante. Rien n'est stocké de ce que le
+ * détecteur change : l'échéance reste dérivée, et la colonne ne porte que le
+ * fait d'installation.
+ *
+ * Le défaut `0` veut dire **sans détecteur**, et c'est ce qui rend juste tout
+ * parc déjà saisi sans le toucher : une machine dont personne n'a dit qu'elle
+ * était équipée garde l'intervalle court. Annoncer un contrôle trop tôt fait
+ * perdre une heure ; trop tard expose à une sanction — le défaut inverse aurait
+ * fait reculer d'un an, d'un seul coup, toutes les échéances d'un parc.
+ *
+ * L'entité **ne déclare pas** ce défaut, pour la raison dite en
+ * [MIGRATION_18_19] : Room ignore à la validation un défaut côté base qu'aucune
+ * entité ne déclare.
+ */
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `equipements` ADD COLUMN `detecteurFuite` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/**
+ * L'avoir : **quatre colonnes et un index**, aucune table, rien à reconstruire.
+ *
+ * Un avoir vit dans `factures`, et non dans une table à lui : il obéit aux trois
+ * règles d'une facture — numéroté à l'émission, insupprimable, figé —, il a des
+ * lignes, une TVA et des totaux, et le mettre là fait fonctionner tout cela sans
+ * en écrire une seconde copie. Voir [NatureFacture].
+ *
+ * Les défauts disent quelque chose, comme ceux de [MIGRATION_11_12] :
+ *
+ * - `nature` à **`FACTURE`**, et c'est ce qui rend justes toutes les lignes déjà
+ *   en base sans les toucher : il n'existait que des factures. Un défaut vide en
+ *   aurait fait des documents sans nature, que Room refuserait de relire.
+ * - `factureOrigineId` **nullable** et sans défaut : `null` veut dire « ne corrige
+ *   aucune facture », ce qui est le cas de toute facture.
+ * - `factureOrigineNumero` à la chaîne vide et `factureOrigineEmiseLe` nullable,
+ *   comme les autres copies du schéma.
+ *
+ * L'index sur `factureOrigineId` est aussi obligatoire que la colonne : Room
+ * valide le schéma entier à l'ouverture, et l'entité le déclare — comme pour
+ * `clientId`, `interventionId` et `devisId`, les trois autres liens de la table.
+ *
+ * L'entité **ne déclare pas** ces défauts, pour la raison déjà écrite à
+ * [MIGRATION_18_19] : Room ne compare un défaut que lorsqu'il vient de l'entité.
+ */
+val MIGRATION_21_22 = object : Migration(21, 22) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "ALTER TABLE `factures` ADD COLUMN `nature` TEXT NOT NULL DEFAULT 'FACTURE'",
+        )
+        db.execSQL("ALTER TABLE `factures` ADD COLUMN `factureOrigineId` TEXT")
+        db.execSQL(
+            "ALTER TABLE `factures` ADD COLUMN `factureOrigineNumero` " +
+                "TEXT NOT NULL DEFAULT ''",
+        )
+        db.execSQL("ALTER TABLE `factures` ADD COLUMN `factureOrigineEmiseLe` TEXT")
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_factures_factureOrigineId` " +
+                "ON `factures` (`factureOrigineId`)",
+        )
+    }
+}
+
+/**
+ * Le chiffrage en HT ou en TTC : quatre colonnes sur la ligne des réglages,
+ * aucune table.
+ *
+ * Les défauts ne changent rien à ce qui existe : `coutAchat` suit le régime
+ * réglé — une entreprise assujettie, cas de toutes les bases d'avant puisque
+ * c'est le défaut de `assujettiTva`, reste au coût HT —, et les trois cases
+ * arrivent décochées, si bien qu'un devis se saisit et s'affiche comme la
+ * veille. L'entité ne déclare pas ces défauts, pour la raison écrite à
+ * `MIGRATION_11_12`.
+ */
+val MIGRATION_22_23 = object : Migration(22, 23) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "ALTER TABLE `parametres` ADD COLUMN `coutAchat` TEXT NOT NULL DEFAULT 'SELON_REGIME'",
+        )
+        db.execSQL("ALTER TABLE `parametres` ADD COLUMN `saisieTtc` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `parametres` ADD COLUMN `ttcParLigne` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `parametres` ADD COLUMN `sousTotaux` INTEGER NOT NULL DEFAULT 0")
+    }
+}

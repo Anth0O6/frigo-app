@@ -39,6 +39,174 @@ data class Sauvegarde(
     val prestations: List<PrestationSauvegarde> = emptyList(),
     val verificationsFluide: List<VerificationFluideSauvegarde> = emptyList(),
     val trajets: List<TrajetSauvegarde> = emptyList(),
+    val factures: List<FactureSauvegarde> = emptyList(),
+    val lignesFacture: List<LigneFactureSauvegarde> = emptyList(),
+    val fournisseurs: List<FournisseurSauvegarde> = emptyList(),
+    val articles: List<ArticleSauvegarde> = emptyList(),
+    val stocks: List<StockSauvegarde> = emptyList(),
+    val paliers: List<PalierSauvegarde> = emptyList(),
+    val gammes: List<GammeSauvegarde> = emptyList(),
+    val pointsGamme: List<PointGammeSauvegarde> = emptyList(),
+    val affectationsGamme: List<AffectationGammeSauvegarde> = emptyList(),
+    val relevesGamme: List<ReleveGammeSauvegarde> = emptyList(),
+)
+
+/**
+ * Le prix d'une prestation à partir d'un rang d'unité.
+ *
+ * Il part dans la sauvegarde pour la même raison que les prix du catalogue :
+ * c'est une **décision commerciale** de l'entreprise, pas une donnée qu'on
+ * retrouve. Un technicien qui restaure sur un téléphone neuf et voit toutes ses
+ * dégressions effacées referait ses devis au plein tarif sans s'en apercevoir.
+ */
+@Serializable
+data class PalierSauvegarde(
+    val id: String,
+    val prestationId: String,
+    val aPartirDe: Int,
+    val prixUnitaire: Double = 0.0,
+    val modifieLe: Long = 0L,
+)
+
+/**
+ * Un fournisseur du carnet.
+ *
+ * Il part dans la sauvegarde pour la même raison que le carnet de clients : ce
+ * sont des coordonnées qu'on a saisies une fois et qu'on ne retrouverait pas
+ * ailleurs. Le lien du catalogue en fait partie — c'est souvent la page d'un
+ * espace professionnel, qu'aucune recherche ne redonne.
+ */
+@Serializable
+data class FournisseurSauvegarde(
+    val id: String,
+    val nom: String,
+    val categorie: String,
+    val telephone: String = "",
+    val email: String = "",
+    val adresse: String = "",
+    val ville: String = "",
+    val siteCatalogue: String = "",
+    val prefere: Boolean = false,
+    val notes: String = "",
+    val modifieLe: Long = 0L,
+)
+
+/**
+ * Un article du magasin.
+ *
+ * Le **prix d'achat** part avec, et c'est ce qui justifie de sauvegarder cette
+ * table : c'est une donnée qu'on a relevée sur une facture fournisseur, pas un
+ * chiffre qu'on retrouve. Sans lui, une restauration rendrait toutes les marges
+ * incalculables.
+ */
+@Serializable
+data class ArticleSauvegarde(
+    val id: String,
+    val reference: String = "",
+    val designation: String,
+    val fournisseurId: String? = null,
+    val fournisseurNom: String = "",
+    val prixAchat: Double = 0.0,
+    val prixVente: Double = 0.0,
+    val unite: String = "u",
+    val modifieLe: Long = 0L,
+)
+
+/**
+ * Ce qu'on a d'un article, à un endroit.
+ *
+ * Le **seuil** part avec la quantité, et c'est le plus important des deux : une
+ * quantité se recompte en ouvrant une armoire, un seuil est un jugement qu'on a
+ * porté sur son propre métier — « en dessous de trois, je suis en panne ». Le
+ * perdre rendrait toutes les alertes muettes sans que rien ne le signale.
+ */
+@Serializable
+data class StockSauvegarde(
+    val id: String,
+    val articleId: String,
+    val lieu: String,
+    val quantite: Double = 0.0,
+    val minimum: Double = 0.0,
+    val modifieLe: Long = 0L,
+)
+
+/**
+ * Une facture.
+ *
+ * Elle est sauvegardée pour une raison que les autres lignes n'ont pas : c'est
+ * un **document comptable**, et l'entreprise doit pouvoir le représenter pendant
+ * dix ans. Perdre un devis coûte un chiffrage à refaire ; perdre une facture
+ * émise coûte une pièce que l'administration réclamera.
+ *
+ * Le numéro part avec, évidemment, et c'est aussi ce qui protège la continuité
+ * de la séquence : sans lui, une restauration sur un téléphone neuf ferait
+ * repartir la numérotation à `0001` alors que des factures sont déjà chez des
+ * clients — deux factures porteraient le même numéro.
+ *
+ * `clientAdresse`, `tauxTva`, `assujettiTva` et `tauxPenalites` sont recopiés sur
+ * la facture et le restent ici : ce sont les mentions **du document envoyé**, pas
+ * l'état actuel du carnet ni des réglages.
+ *
+ * Les **avoirs** y entrent au format 17, par la même ligne : un avoir est une
+ * facture de nature `AVOIR` (voir [NatureFacture]). Ils sont sauvegardés pour la
+ * raison des factures, en plus forte — un avoir émis est une pièce comptable, et
+ * sans lui une restauration referait apparaître **due** une facture qu'on a
+ * soi-même créditée : elle remonterait dans les relances, et le client recevrait
+ * une réclamation pour une somme qu'on lui a reconnue.
+ */
+@Serializable
+data class FactureSauvegarde(
+    val id: String,
+    val numero: String = "",
+    val clientId: String? = null,
+    val clientNom: String = "",
+    val clientAdresse: String = "",
+    val interventionId: String? = null,
+    val devisId: String? = null,
+    val equipementNom: String = "",
+    val objet: String = "",
+    val statut: String,
+    val tauxTva: Double = 20.0,
+    val tvaOfferte: Boolean = false,
+    val assujettiTva: Boolean = true,
+    val emiseLe: String? = null,
+    val echeanceLe: String? = null,
+    val tauxPenalites: Double = 0.0,
+    val payeeLe: String? = null,
+    val relanceeLe: String? = null,
+    /**
+     * Facture ou avoir. Absente d'un fichier d'avant le format 17, et son
+     * absence veut dire ce qu'elle veut dire en base : il n'y avait que des
+     * factures. Une valeur **inconnue**, elle, fait refuser le fichier, comme un
+     * statut — c'est une valeur fixe de l'application, et la deviner ferait d'un
+     * avoir une facture à réclamer, ou l'inverse.
+     */
+    val nature: String = "FACTURE",
+    val factureOrigineId: String? = null,
+    val factureOrigineNumero: String = "",
+    val factureOrigineEmiseLe: String? = null,
+    val modifieLe: Long = 0L,
+)
+
+@Serializable
+data class LigneFactureSauvegarde(
+    val id: String,
+    val factureId: String,
+    val designation: String,
+    val quantite: Double = 1.0,
+    val unite: String = "",
+    val prixUnitaire: Double = 0.0,
+    val offerte: Boolean = false,
+    /**
+     * Ce que la ligne a coûté, à l'unité.
+     *
+     * Sauvegardé pour la raison qui a fait entrer les prix d'achat des pièces au
+     * format 12 : c'est le prix **du jour du chiffrage**, et rien ne le retrouve.
+     * Un devis restauré sans lui afficherait une marge inconnue sur du matériel
+     * dont on sait très bien ce qu'il a coûté.
+     */
+    val prixAchat: Double = 0.0,
+    val rang: Int = 0,
 )
 
 /**
@@ -100,6 +268,11 @@ data class ClientSauvegarde(
     val ville: String,
     val adresse: String = "",
     val telephone: String = "",
+    /**
+     * Le donneur d'ordre dont ce client est un site. Absent d'un fichier
+     * d'avant le format 9, où le carnet était plat.
+     */
+    val parentId: String? = null,
     val modifieLe: Long = 0L,
 )
 
@@ -117,6 +290,22 @@ data class EquipementSauvegarde(
     val chargeKg: Double? = null,
     val misEnServiceLe: String? = null,
     val dernierControleLe: String? = null,
+    /**
+     * Où la machine se trouve sur le site. Absente d'un fichier d'avant le
+     * format 15, et son absence veut dire dans un fichier ce qu'elle veut dire
+     * en base : le parc n'était pas rangé par zones. Du texte libre, donc jamais
+     * de quoi refuser le fichier — à la différence d'un statut ou d'une
+     * périodicité, qui sont des valeurs fixes de l'application.
+     */
+    val zone: String = "",
+    /**
+     * La machine porte un détecteur de fuite fixe. Absent d'un fichier d'avant
+     * le format 16, et son absence veut dire ce que dit le défaut en base :
+     * **sans détecteur**, c'est-à-dire la périodicité la plus exigeante. Un
+     * fichier ancien relu ne recule donc aucune échéance — l'erreur, s'il y en
+     * a une, est un contrôle annoncé trop tôt.
+     */
+    val detecteurFuite: Boolean = false,
     val modifieLe: Long = 0L,
 )
 
@@ -154,6 +343,15 @@ data class InterventionSauvegarde(
      */
     val typePanne: String? = null,
     val clientId: String? = null,
+    /**
+     * Qui a été facturé, quand ce n'est pas celui chez qui on est allé.
+     *
+     * Absent d'un fichier d'avant le format 9, et `null` y veut dire la même
+     * chose qu'en base : « le même ». Une tournée d'alors se relit donc juste,
+     * sans supposer quoi que ce soit.
+     */
+    val clientFactureId: String? = null,
+    val clientFactureNom: String = "",
     val equipementId: String? = null,
     val equipementNom: String = "",
     val notes: String = "",
@@ -198,6 +396,8 @@ data class MouvementFluideSauvegarde(
     val fluide: String,
     val sens: String,
     val masseKg: Double,
+    /** Le prix du kilo au jour du mouvement. Absent d'avant le format 12. */
+    val prixAchatKg: Double = 0.0,
     val le: Long = 0L,
     val modifieLe: Long = 0L,
 )
@@ -210,6 +410,8 @@ data class PiecePoseeSauvegarde(
     val reference: String = "",
     val quantite: Double = 1.0,
     val prixUnitaire: Double? = null,
+    /** Le prix d'achat au jour de la pose. Absent d'avant le format 12. */
+    val prixAchat: Double = 0.0,
     val modifieLe: Long = 0L,
 )
 
@@ -253,6 +455,15 @@ data class LigneDevisSauvegarde(
      * effacé les secondes, ou laissé les premières en double.
      */
     val deplacement: Boolean = false,
+    /**
+     * Ce que la ligne a coûté, à l'unité.
+     *
+     * Sauvegardé pour la raison qui a fait entrer les prix d'achat des pièces au
+     * format 12 : c'est le prix **du jour du chiffrage**, et rien ne le retrouve.
+     * Un devis restauré sans lui afficherait une marge inconnue sur du matériel
+     * dont on sait très bien ce qu'il a coûté.
+     */
+    val prixAchat: Double = 0.0,
     val rang: Int = 0,
 )
 
@@ -271,6 +482,17 @@ data class ParametresSauvegarde(
     val modeGants: Boolean = false,
     val chronoAuto: Boolean = false,
     val tauxHoraire: Double = 0.0,
+    /** Ce qu'une heure coûte à l'entreprise, distinct du taux facturé. */
+    val coutHoraireInterne: Double = 0.0,
+    /**
+     * Le coefficient matériel.
+     *
+     * Une décision commerciale de l'entreprise, comme les prix du catalogue et
+     * les paliers dégressifs : ce n'est pas une donnée qu'on retrouve, et un
+     * technicien qui restaure sans elle chiffrerait son matériel au prix coûtant
+     * sans s'en apercevoir.
+     */
+    val coefficientMateriel: Double = 0.0,
     val tauxTva: Double = 20.0,
     val assujettiTva: Boolean = true,
     val entreprise: String = "",
@@ -290,6 +512,23 @@ data class ParametresSauvegarde(
     val prixHeureTrajet: Double = 0.0,
     val minimumDeplacement: Double = 0.0,
     val refacturerPeages: Boolean = true,
+    /**
+     * Trente jours par défaut, comme en base : c'est le délai supplétif du code
+     * de commerce, et une sauvegarde d'avant le format 8 a été faite sous ce
+     * régime — rien n'ayant été convenu, c'est lui qui s'appliquait.
+     */
+    val delaiPaiementJours: Int = 30,
+    val tauxPenalitesRetard: Double = 0.0,
+    /**
+     * Les choix de chiffrage HT ou TTC, depuis le format 18. Absents d'un fichier
+     * d'avant, ils valent ce qu'ils valent en base après la migration : le coût
+     * d'achat suit le régime, et les trois cases sont décochées — un devis se
+     * chiffre et s'affiche comme il le faisait alors.
+     */
+    val coutAchat: String = "SELON_REGIME",
+    val saisieTtc: Boolean = false,
+    val ttcParLigne: Boolean = false,
+    val sousTotaux: Boolean = false,
     val modifieLe: Long = 0L,
 )
 
@@ -332,6 +571,17 @@ data class PrestationSauvegarde(
 /**
  * Version courante du format de fichier.
  *
+ * Le format 17 ajoute les **avoirs**, dans la liste des factures : leur nature,
+ * la facture qu'ils corrigent, et la copie de sa référence. Trois champs
+ * facultatifs, si bien qu'un fichier d'avant se relit tel qu'il était — que des
+ * factures. Voir [FactureSauvegarde].
+ *
+ * Le format 16 ajoute le **détecteur de fuite fixe** d'une machine, facultatif
+ * avec son défaut comme la zone du format 15. Le perdre à la restauration ne
+ * casserait rien de visible et ramènerait chaque machine équipée à la
+ * périodicité courte : des contrôles annoncés un an trop tôt sur tout un parc,
+ * sans rien pour dire pourquoi.
+ *
  * Le format 7 ajoute la facturation du déplacement : le trajet de chaque devis,
  * le marqueur des lignes qu'il a produites, et le tarif kilométrique.
  *
@@ -355,7 +605,7 @@ data class PrestationSauvegarde(
  * [ArchiveSauvegarde]) dont ce JSON n'est qu'une entrée. Un fichier `.json`
  * exporté par une version antérieure reste restaurable tel quel.
  */
-const val FORMAT_COURANT: Int = 7
+const val FORMAT_COURANT: Int = 18
 
 /**
  * `prettyPrint` parce qu'une sauvegarde doit pouvoir se relire à l'œil, et
@@ -421,6 +671,7 @@ internal fun Client.versSauvegarde(): ClientSauvegarde = ClientSauvegarde(
     ville = ville,
     adresse = adresse,
     telephone = telephone,
+    parentId = parentId,
     modifieLe = modifieLe.toEpochMilli(),
 )
 
@@ -436,6 +687,8 @@ internal fun Equipement.versSauvegarde(): EquipementSauvegarde = EquipementSauve
     chargeKg = chargeKg,
     misEnServiceLe = misEnServiceLe?.format(FORMAT_DATE),
     dernierControleLe = dernierControleLe?.format(FORMAT_DATE),
+    zone = zone,
+    detecteurFuite = detecteurFuite,
     modifieLe = modifieLe.toEpochMilli(),
 )
 
@@ -459,6 +712,8 @@ internal fun Intervention.versSauvegarde(): InterventionSauvegarde = Interventio
     typeId = typeId,
     typeLibelle = typeLibelle,
     clientId = clientId,
+    clientFactureId = clientFactureId,
+    clientFactureNom = clientFactureNom,
     equipementId = equipementId,
     equipementNom = equipementNom,
     notes = notes,
@@ -487,6 +742,7 @@ internal fun ClientSauvegarde.versClient(): Client = Client(
     ville = ville,
     adresse = adresse,
     telephone = telephone,
+    parentId = parentId,
     modifieLe = Instant.ofEpochMilli(modifieLe),
 )
 
@@ -502,6 +758,8 @@ internal fun EquipementSauvegarde.versEquipement(): Equipement = Equipement(
     chargeKg = chargeKg,
     misEnServiceLe = misEnServiceLe?.let { jourOuNull(it) },
     dernierControleLe = dernierControleLe?.let { jourOuNull(it) },
+    zone = zone,
+    detecteurFuite = detecteurFuite,
     modifieLe = Instant.ofEpochMilli(modifieLe),
 )
 
@@ -512,6 +770,269 @@ internal fun EquipementSauvegarde.versEquipement(): Equipement = Equipement(
  * archive bricolée. Dans les deux cas le fichier entier sera refusé, ce qui
  * vaut mieux qu'une photo rangée hors de son dossier.
  */
+internal fun Fournisseur.versSauvegarde(): FournisseurSauvegarde = FournisseurSauvegarde(
+    id = id,
+    nom = nom,
+    categorie = categorie.name,
+    telephone = telephone,
+    email = email,
+    adresse = adresse,
+    ville = ville,
+    siteCatalogue = siteCatalogue,
+    prefere = prefere,
+    notes = notes,
+    modifieLe = modifieLe.toEpochMilli(),
+)
+
+/**
+ * `null` sur une catégorie inconnue, ce qui fait refuser le fichier entier.
+ *
+ * C'est la règle du projet, et elle vaut ici comme pour un statut : une
+ * catégorie est une valeur **fixe de l'application**, au contraire d'un intitulé
+ * de type, qui est libre par nature. En deviner une reviendrait à ranger un
+ * fournisseur de fluides parmi les outilleurs sans que rien ne le dise.
+ */
+internal fun FournisseurSauvegarde.versFournisseur(): Fournisseur? {
+    val famille = CategorieFournisseur.entries.firstOrNull { it.name == categorie } ?: return null
+    return Fournisseur(
+        id = id,
+        nom = nom,
+        categorie = famille,
+        telephone = telephone,
+        email = email,
+        adresse = adresse,
+        ville = ville,
+        siteCatalogue = siteCatalogue,
+        prefere = prefere,
+        notes = notes,
+        modifieLe = Instant.ofEpochMilli(modifieLe),
+    )
+}
+
+/**
+ * Une gamme de maintenance, dans l'archive.
+ *
+ * Le plan de maintenance part dans la sauvegarde pour la raison qui y a fait
+ * entrer les paliers dégressifs et les seuils du magasin : **ce n'est pas une
+ * donnée qu'on retrouve.** Les points d'une visite mensuelle sont le fruit d'un
+ * contrat négocié et de ce qu'on a appris du site ; un technicien qui restaure et
+ * voit son plan effacé repartirait de zéro sur des centaines de machines.
+ *
+ * Le **journal** y entre pour une raison plus forte encore, celle qui vaut pour
+ * les factures émises : c'est la preuve qu'une maintenance contractuelle a été
+ * faite. Perdre une gamme coûte une saisie à refaire ; perdre le journal coûte la
+ * pièce qu'un client ou un contrôle réclamera.
+ */
+@Serializable
+data class GammeSauvegarde(
+    val id: String,
+    val libelle: String,
+    val periodicite: String,
+    val rang: Int = 0,
+    val modifieLe: Long = 0L,
+)
+
+@Serializable
+data class PointGammeSauvegarde(
+    val id: String,
+    val gammeId: String,
+    val libelle: String,
+    val rang: Int = 0,
+    val modifieLe: Long = 0L,
+)
+
+@Serializable
+data class AffectationGammeSauvegarde(
+    val id: String,
+    val equipementId: String,
+    val gammeId: String,
+    /**
+     * Le point de départ du plan, **indispensable** : sans lui une machine
+     * restaurée réclamerait toutes les visites depuis sa mise en service. Voir
+     * [Maintenance.echeance].
+     */
+    val depuisLe: String,
+    val modifieLe: Long = 0L,
+)
+
+@Serializable
+data class ReleveGammeSauvegarde(
+    val id: String,
+    val equipementId: String? = null,
+    val equipementNom: String = "",
+    val gammeId: String? = null,
+    val gammeLibelle: String = "",
+    val periodicite: String,
+    val faitLe: String,
+    val technicienId: String? = null,
+    val technicienNom: String = "",
+    val notes: String = "",
+    val interventionId: String? = null,
+    val modifieLe: Long = 0L,
+)
+
+internal fun GammeMaintenance.versSauvegarde(): GammeSauvegarde = GammeSauvegarde(
+    id = id,
+    libelle = libelle,
+    periodicite = periodicite.name,
+    rang = rang,
+    modifieLe = modifieLe.toEpochMilli(),
+)
+
+/**
+ * `null` sur une périodicité inconnue, ce qui fait refuser **le fichier entier**.
+ *
+ * Même règle qu'un statut d'intervention ou qu'une catégorie de photo : une
+ * périodicité est une valeur fixe de l'application, pas un intitulé libre, et une
+ * valeur qu'on ne sait pas lire ne se devine pas. Une archive à moitié restaurée
+ * serait pire qu'une restauration refusée — ici, un plan dont une cadence
+ * manquerait réclamerait des visites à la mauvaise date.
+ */
+internal fun GammeSauvegarde.versGamme(): GammeMaintenance? {
+    val pas = Periodicite.entries.firstOrNull { it.name == periodicite } ?: return null
+    return GammeMaintenance(
+        id = id,
+        libelle = libelle,
+        periodicite = pas,
+        rang = rang,
+        modifieLe = Instant.ofEpochMilli(modifieLe),
+    )
+}
+
+internal fun PointGamme.versSauvegarde(): PointGammeSauvegarde = PointGammeSauvegarde(
+    id = id,
+    gammeId = gammeId,
+    libelle = libelle,
+    rang = rang,
+    modifieLe = modifieLe.toEpochMilli(),
+)
+
+internal fun PointGammeSauvegarde.versPointGamme(): PointGamme = PointGamme(
+    id = id,
+    gammeId = gammeId,
+    libelle = libelle,
+    rang = rang,
+    modifieLe = Instant.ofEpochMilli(modifieLe),
+)
+
+internal fun AffectationGamme.versSauvegarde(): AffectationGammeSauvegarde =
+    AffectationGammeSauvegarde(
+        id = id,
+        equipementId = equipementId,
+        gammeId = gammeId,
+        depuisLe = depuisLe.toString(),
+        modifieLe = modifieLe.toEpochMilli(),
+    )
+
+/** `null` sur une date illisible : voir [GammeSauvegarde.versGamme]. */
+internal fun AffectationGammeSauvegarde.versAffectation(): AffectationGamme? {
+    val depart = runCatching { LocalDate.parse(depuisLe) }.getOrNull() ?: return null
+    return AffectationGamme(
+        id = id,
+        equipementId = equipementId,
+        gammeId = gammeId,
+        depuisLe = depart,
+        modifieLe = Instant.ofEpochMilli(modifieLe),
+    )
+}
+
+internal fun ReleveGamme.versSauvegarde(): ReleveGammeSauvegarde = ReleveGammeSauvegarde(
+    id = id,
+    equipementId = equipementId,
+    equipementNom = equipementNom,
+    gammeId = gammeId,
+    gammeLibelle = gammeLibelle,
+    periodicite = periodicite.name,
+    faitLe = faitLe.toString(),
+    technicienId = technicienId,
+    technicienNom = technicienNom,
+    notes = notes,
+    interventionId = interventionId,
+    modifieLe = modifieLe.toEpochMilli(),
+)
+
+/** `null` sur une périodicité ou une date illisible. Voir [GammeSauvegarde.versGamme]. */
+internal fun ReleveGammeSauvegarde.versReleveGamme(): ReleveGamme? {
+    val pas = Periodicite.entries.firstOrNull { it.name == periodicite } ?: return null
+    val jour = runCatching { LocalDate.parse(faitLe) }.getOrNull() ?: return null
+    return ReleveGamme(
+        id = id,
+        equipementId = equipementId,
+        equipementNom = equipementNom,
+        gammeId = gammeId,
+        gammeLibelle = gammeLibelle,
+        periodicite = pas,
+        faitLe = jour,
+        technicienId = technicienId,
+        technicienNom = technicienNom,
+        notes = notes,
+        interventionId = interventionId,
+        modifieLe = Instant.ofEpochMilli(modifieLe),
+    )
+}
+
+internal fun PalierPrestation.versSauvegarde(): PalierSauvegarde = PalierSauvegarde(
+    id = id,
+    prestationId = prestationId,
+    aPartirDe = aPartirDe,
+    prixUnitaire = prixUnitaire,
+    modifieLe = modifieLe.toEpochMilli(),
+)
+
+internal fun PalierSauvegarde.versPalier(): PalierPrestation = PalierPrestation(
+    id = id,
+    prestationId = prestationId,
+    aPartirDe = aPartirDe,
+    prixUnitaire = prixUnitaire,
+    modifieLe = Instant.ofEpochMilli(modifieLe),
+)
+
+internal fun Article.versSauvegarde(): ArticleSauvegarde = ArticleSauvegarde(
+    id = id,
+    reference = reference,
+    designation = designation,
+    fournisseurId = fournisseurId,
+    fournisseurNom = fournisseurNom,
+    prixAchat = prixAchat,
+    prixVente = prixVente,
+    unite = unite,
+    modifieLe = modifieLe.toEpochMilli(),
+)
+
+internal fun ArticleSauvegarde.versArticle(): Article = Article(
+    id = id,
+    reference = reference,
+    designation = designation,
+    fournisseurId = fournisseurId,
+    fournisseurNom = fournisseurNom,
+    prixAchat = prixAchat,
+    prixVente = prixVente,
+    unite = unite,
+    modifieLe = Instant.ofEpochMilli(modifieLe),
+)
+
+internal fun Stock.versSauvegarde(): StockSauvegarde = StockSauvegarde(
+    id = id,
+    articleId = articleId,
+    lieu = lieu.name,
+    quantite = quantite,
+    minimum = minimum,
+    modifieLe = modifieLe.toEpochMilli(),
+)
+
+/** `null` sur un lieu inconnu : même règle que la catégorie d'un fournisseur. */
+internal fun StockSauvegarde.versStock(): Stock? {
+    val endroit = LieuStock.entries.firstOrNull { it.name == lieu } ?: return null
+    return Stock(
+        id = id,
+        articleId = articleId,
+        lieu = endroit,
+        quantite = quantite,
+        minimum = minimum,
+        modifieLe = Instant.ofEpochMilli(modifieLe),
+    )
+}
+
 internal fun PhotoSauvegarde.versPhoto(): Photo? {
     val rangement = CategoriePhoto.entries.firstOrNull { it.name == categorie } ?: return null
     val nom = StockagePhotos.nomSur(fichier) ?: return null
@@ -551,6 +1072,8 @@ internal fun InterventionSauvegarde.versIntervention(): Intervention? {
         typeId = typeId,
         typeLibelle = typeLibelle.ifBlank { intituleHistorique() },
         clientId = clientId,
+        clientFactureId = clientFactureId,
+        clientFactureNom = clientFactureNom,
         equipementId = equipementId,
         equipementNom = equipementNom,
         statut = avancement,
@@ -614,6 +1137,7 @@ internal fun MouvementFluide.versSauvegarde(): MouvementFluideSauvegarde = Mouve
     fluide = fluide,
     sens = sens.name,
     masseKg = masseKg,
+    prixAchatKg = prixAchatKg,
     le = le.toEpochMilli(),
     modifieLe = modifieLe.toEpochMilli(),
 )
@@ -633,6 +1157,7 @@ internal fun MouvementFluideSauvegarde.versMouvement(): MouvementFluide? {
         fluide = fluide,
         sens = direction,
         masseKg = masseKg,
+        prixAchatKg = prixAchatKg,
         le = Instant.ofEpochMilli(le),
         modifieLe = Instant.ofEpochMilli(modifieLe),
     )
@@ -704,6 +1229,7 @@ internal fun LigneDevis.versSauvegarde(): LigneDevisSauvegarde = LigneDevisSauve
     unite = unite,
     prixUnitaire = prixUnitaire,
     offerte = offerte,
+    prixAchat = prixAchat,
     deplacement = deplacement,
     rang = rang,
 )
@@ -716,6 +1242,7 @@ internal fun LigneDevisSauvegarde.versLigne(): LigneDevis = LigneDevis(
     unite = unite,
     prixUnitaire = prixUnitaire,
     offerte = offerte,
+    prixAchat = prixAchat,
     deplacement = deplacement,
     rang = rang,
 )
@@ -727,6 +1254,8 @@ internal fun Parametres.versSauvegarde(): ParametresSauvegarde = ParametresSauve
     modeGants = modeGants,
     chronoAuto = chronoAuto,
     tauxHoraire = tauxHoraire,
+    coutHoraireInterne = coutHoraireInterne,
+    coefficientMateriel = coefficientMateriel,
     tauxTva = tauxTva,
     assujettiTva = assujettiTva,
     entreprise = entreprise,
@@ -741,25 +1270,26 @@ internal fun Parametres.versSauvegarde(): ParametresSauvegarde = ParametresSauve
     prixHeureTrajet = prixHeureTrajet,
     minimumDeplacement = minimumDeplacement,
     refacturerPeages = refacturerPeages,
-    // `cleItineraire` n'est volontairement pas exportée : voir [FORMAT_COURANT].
+    delaiPaiementJours = delaiPaiementJours,
+    tauxPenalitesRetard = tauxPenalitesRetard,
+    coutAchat = coutAchat.name,
+    saisieTtc = saisieTtc,
+    ttcParLigne = ttcParLigne,
+    sousTotaux = sousTotaux,
     modifieLe = modifieLe.toEpochMilli(),
 )
 
-/**
- * Les réglages du fichier, ou `null` si l'un d'eux nomme une valeur inconnue.
- *
- * @param cleActuelle la clé d'itinéraire déjà présente sur ce téléphone. Le
- *   fichier ne la transporte pas (voir [FORMAT_COURANT]), et la restauration ne
- *   doit pas l'effacer : restaurer une sauvegarde par-dessus une installation en
- *   service aurait sinon coupé le calcul d'itinéraire sans rien dire.
- */
-internal fun ParametresSauvegarde.versParametres(cleActuelle: String = ""): Parametres? {
+/** Les réglages du fichier, ou `null` si l'un d'eux nomme une valeur inconnue. */
+internal fun ParametresSauvegarde.versParametres(): Parametres? {
     // Un mode inconnu **fait refuser le fichier**, au même titre qu'un statut :
     // c'est une valeur fixe de l'application, pas un intitulé libre. Le ramener à
     // `KM` par défaut aurait facturé au kilomètre un artisan qui facture à
     // l'heure, sans que rien ne le signale.
     val mode = ModeDeplacement.entries.firstOrNull { it.name == modeDeplacement }
         ?: return null
+    // Même règle : deviner le coût d'achat ferait marger sur le HT une
+    // entreprise qui paie la TVA sans la récupérer, ou l'inverse.
+    val cout = CoutAchat.entries.firstOrNull { it.name == coutAchat } ?: return null
     return Parametres(
         technicien = technicien,
         attestation = attestation,
@@ -767,6 +1297,8 @@ internal fun ParametresSauvegarde.versParametres(cleActuelle: String = ""): Para
         modeGants = modeGants,
         chronoAuto = chronoAuto,
         tauxHoraire = tauxHoraire,
+        coutHoraireInterne = coutHoraireInterne,
+    coefficientMateriel = coefficientMateriel,
         tauxTva = tauxTva,
         assujettiTva = assujettiTva,
         entreprise = entreprise,
@@ -783,7 +1315,12 @@ internal fun ParametresSauvegarde.versParametres(cleActuelle: String = ""): Para
         prixHeureTrajet = prixHeureTrajet,
         minimumDeplacement = minimumDeplacement,
         refacturerPeages = refacturerPeages,
-        cleItineraire = cleActuelle,
+        delaiPaiementJours = delaiPaiementJours,
+        tauxPenalitesRetard = tauxPenalitesRetard,
+        coutAchat = cout,
+        saisieTtc = saisieTtc,
+        ttcParLigne = ttcParLigne,
+        sousTotaux = sousTotaux,
         modifieLe = Instant.ofEpochMilli(modifieLe),
     )
 }
@@ -915,3 +1452,87 @@ internal fun VerificationFluideSauvegarde.versVerification(): VerificationFluide
         verifieLe = Instant.ofEpochMilli(verifieLe),
         par = par,
     )
+
+internal fun Facture.versSauvegarde(): FactureSauvegarde = FactureSauvegarde(
+    id = id,
+    numero = numero,
+    clientId = clientId,
+    clientNom = clientNom,
+    clientAdresse = clientAdresse,
+    interventionId = interventionId,
+    devisId = devisId,
+    equipementNom = equipementNom,
+    objet = objet,
+    statut = statut.name,
+    tauxTva = tauxTva,
+    tvaOfferte = tvaOfferte,
+    assujettiTva = assujettiTva,
+    emiseLe = emiseLe?.format(FORMAT_DATE),
+    echeanceLe = echeanceLe?.format(FORMAT_DATE),
+    tauxPenalites = tauxPenalites,
+    payeeLe = payeeLe?.format(FORMAT_DATE),
+    relanceeLe = relanceeLe?.format(FORMAT_DATE),
+    nature = nature.name,
+    factureOrigineId = factureOrigineId,
+    factureOrigineNumero = factureOrigineNumero,
+    factureOrigineEmiseLe = factureOrigineEmiseLe?.format(FORMAT_DATE),
+    modifieLe = modifieLe.toEpochMilli(),
+)
+
+/**
+ * `null` pour un statut ou une nature inconnus, même raison que partout
+ * ailleurs.
+ */
+internal fun FactureSauvegarde.versFacture(): Facture? {
+    val etat = StatutFacture.entries.firstOrNull { it.name == statut } ?: return null
+    val genre = NatureFacture.entries.firstOrNull { it.name == nature } ?: return null
+    return Facture(
+        id = id,
+        numero = numero,
+        clientId = clientId,
+        clientNom = clientNom,
+        clientAdresse = clientAdresse,
+        interventionId = interventionId,
+        devisId = devisId,
+        equipementNom = equipementNom,
+        objet = objet,
+        statut = etat,
+        tauxTva = tauxTva,
+        tvaOfferte = tvaOfferte,
+        assujettiTva = assujettiTva,
+        emiseLe = emiseLe?.let { jourOuNull(it) },
+        echeanceLe = echeanceLe?.let { jourOuNull(it) },
+        tauxPenalites = tauxPenalites,
+        payeeLe = payeeLe?.let { jourOuNull(it) },
+        relanceeLe = relanceeLe?.let { jourOuNull(it) },
+        nature = genre,
+        factureOrigineId = factureOrigineId,
+        factureOrigineNumero = factureOrigineNumero,
+        factureOrigineEmiseLe = factureOrigineEmiseLe?.let { jourOuNull(it) },
+        modifieLe = Instant.ofEpochMilli(modifieLe),
+    )
+}
+
+internal fun LigneFacture.versSauvegarde(): LigneFactureSauvegarde = LigneFactureSauvegarde(
+    id = id,
+    factureId = factureId,
+    designation = designation,
+    quantite = quantite,
+    unite = unite,
+    prixUnitaire = prixUnitaire,
+    offerte = offerte,
+    prixAchat = prixAchat,
+    rang = rang,
+)
+
+internal fun LigneFactureSauvegarde.versLigne(): LigneFacture = LigneFacture(
+    id = id,
+    factureId = factureId,
+    designation = designation,
+    quantite = quantite,
+    unite = unite,
+    prixUnitaire = prixUnitaire,
+    offerte = offerte,
+    prixAchat = prixAchat,
+    rang = rang,
+)

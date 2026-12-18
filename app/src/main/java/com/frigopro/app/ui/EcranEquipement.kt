@@ -23,8 +23,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -87,6 +89,9 @@ fun EcranEquipement(
     photos: List<Photo>,
     historique: List<Intervention>,
     releves: List<Releve>,
+    /** Ce que cette machine doit au calendrier, et ce qu'elle a reçu. */
+    plan: PlanMachine,
+    actionsPlan: ActionsPlanMachine,
     chargerPhoto: suspend (String, Int) -> Bitmap?,
     onPhotographier: (CategoriePhoto) -> Unit,
     onChoisirImage: (CategoriePhoto) -> Unit,
@@ -95,8 +100,11 @@ fun EcranEquipement(
     onAjouterUnite: () -> Unit,
     onRenommer: () -> Unit,
     onModifierFiche: () -> Unit,
+    onDupliquer: () -> Unit,
     onSupprimer: () -> Unit,
     onFermer: () -> Unit,
+    /** Une ligne de l'historique ouvre son intervention, dans Aujourd'hui. */
+    onOuvrirIntervention: (Intervention) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -117,7 +125,14 @@ fun EcranEquipement(
                         // Le groupe passe devant la plaque : « Salon » tout seul ne
                         // se retrouve pas dans un parc de vingt machines, et c'est
                         // l'appareil dont elle dépend qui la situe.
-                        val sousTitre = listOfNotNull(groupe?.let { "Unité de ${it.nom}" }, plaque)
+                        // La zone passe devant tout : sur un site rangé, c'est
+                        // elle qui dit où aller, et on ouvre une fiche depuis une
+                        // liste où dix machines se ressemblent.
+                        val sousTitre = listOfNotNull(
+                            equipement.zone,
+                            groupe?.let { "Unité de ${it.nom}" },
+                            plaque,
+                        )
                             .filter { it.isNotBlank() }
                             .joinToString(" · ")
                         if (sousTitre.isNotEmpty()) {
@@ -134,29 +149,21 @@ fun EcranEquipement(
                     IconButton(onClick = onFermer) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Revenir au carnet",
+                            // Une unité revient à son groupe : voir
+                            // [EquipementsViewModel.onOuvrir].
+                            contentDescription = groupe
+                                ?.let { "Revenir à ${it.nom}" }
+                                ?: "Revenir au carnet",
                         )
                     }
                 },
                 actions = {
-                    IconButton(onClick = onRenommer) {
-                        Icon(
-                            imageVector = Icons.Filled.Edit,
-                            contentDescription = "Renommer la machine",
-                        )
-                    }
-                    IconButton(onClick = onModifierFiche) {
-                        Icon(
-                            imageVector = Icons.Filled.Tune,
-                            contentDescription = "Plaque signalétique et fluide",
-                        )
-                    }
-                    IconButton(onClick = onSupprimer) {
-                        Icon(
-                            imageVector = Icons.Filled.Delete,
-                            contentDescription = "Supprimer la machine",
-                        )
-                    }
+                    MenuMachine(
+                        onRenommer = onRenommer,
+                        onModifierFiche = onModifierFiche,
+                        onDupliquer = onDupliquer,
+                        onSupprimer = onSupprimer,
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -191,6 +198,17 @@ fun EcranEquipement(
                         onAjouterUnite = onAjouterUnite,
                     )
                 }
+            }
+            // Le plan avant les photos : pendant une ronde, « cette machine est
+            // due » et le bouton qui l'éteint sont ce qu'on vient chercher, et
+            // les photos servent à se repérer une fois. Il ne s'affiche que si
+            // des gammes existent — voir [SectionPlanMachine].
+            item(key = "plan") {
+                SectionPlanMachine(
+                    plan = plan,
+                    actions = actionsPlan,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
             if (releves.isNotEmpty()) {
                 item(key = "tendance") {
@@ -229,8 +247,22 @@ fun EcranEquipement(
                 }
             } else {
                 items(items = historique, key = { it.id }) { intervention ->
-                    LigneHistorique(intervention = intervention)
+                    LigneHistorique(
+                        intervention = intervention,
+                        modifier = Modifier.clickable { onOuvrirIntervention(intervention) },
+                    )
                 }
+            }
+            // Les visites préventives **après** les interventions, et non
+            // mêlées à elles : une intervention est un passage imprévu, une
+            // visite l'exécution d'un contrat, et les confondre rendrait
+            // illisible la question que chacune des deux listes répond.
+            item(key = "visites") {
+                HistoriqueVisites(
+                    visites = plan.visites,
+                    onRetirer = actionsPlan.onRetirerVisite,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
         }
     }
@@ -440,6 +472,88 @@ private fun SectionUnites(
     }
 }
 
+/**
+ * Les quatre gestes d'une machine, derrière un seul bouton.
+ *
+ * Ils étaient **trois icônes côte à côte** sur la rangée du titre, et le compte
+ * ne tenait plus : le titre y porte le nom de la machine *et* sa plaque en
+ * sous-titre — « Groupe Daikin bi-split » puis « Bitzer 4FES-3Y · n° 4821007 » —,
+ * les deux coupés à l'ellipse pendant que trois boutons carrés se partageaient
+ * le tiers droit. C'est le défaut que la barre de la tournée avait déjà : un
+ * libellé qui paie la place qu'on a donnée aux boutons, et c'est le libellé qui
+ * compte — on ouvre une fiche pour savoir quelle machine on regarde.
+ *
+ * Un menu les rend **tous lisibles en entier**, là où une icône demandait de
+ * deviner, et c'est ce qui a permis d'en ajouter un quatrième sans rien
+ * reprendre. Ce n'est pas le « menu plus » que la barre d'onglets s'interdit :
+ * une destination derrière un menu n'est pas une destination, mais une action
+ * nommée derrière un menu reste une action — et aucune des quatre ne se fait
+ * gants aux mains en pleine tournée.
+ *
+ * « Supprimer » est en dernier et séparé, pour la raison qui le met sur la fiche
+ * ouverte plutôt qu'en appui long sur une carte : c'est le seul des quatre qui ne
+ * se défait pas.
+ */
+@Composable
+private fun MenuMachine(
+    onRenommer: () -> Unit,
+    onModifierFiche: () -> Unit,
+    onDupliquer: () -> Unit,
+    onSupprimer: () -> Unit,
+) {
+    var ouvert by remember { mutableStateOf(false) }
+
+    IconButton(onClick = { ouvert = true }) {
+        Icon(
+            imageVector = Icons.Filled.MoreVert,
+            contentDescription = "Actions sur la machine",
+        )
+    }
+    DropdownMenu(expanded = ouvert, onDismissRequest = { ouvert = false }) {
+        DropdownMenuItem(
+            text = { Text(text = "Renommer") },
+            leadingIcon = { Icon(imageVector = Icons.Filled.Edit, contentDescription = null) },
+            onClick = {
+                ouvert = false
+                onRenommer()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(text = "Zone et plaque") },
+            leadingIcon = { Icon(imageVector = Icons.Filled.Tune, contentDescription = null) },
+            onClick = {
+                ouvert = false
+                onModifierFiche()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(text = "Dupliquer") },
+            leadingIcon = {
+                Icon(imageVector = Icons.Filled.ContentCopy, contentDescription = null)
+            },
+            onClick = {
+                ouvert = false
+                onDupliquer()
+            },
+        )
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(text = "Supprimer") },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+            onClick = {
+                ouvert = false
+                onSupprimer()
+            },
+        )
+    }
+}
+
 @Composable
 private fun TitreSection(texte: String, modifier: Modifier = Modifier) {
     Text(
@@ -474,6 +588,12 @@ private fun EcranEquipementPreview() {
                     ),
                 ),
                 releves = emptyList(),
+                plan = PlanMachine(
+                    echeances = emptyList(),
+                    gammes = emptyList(),
+                    visites = emptyList(),
+                ),
+                actionsPlan = ActionsPlanMachine({}, {}, {}, {}, {}),
                 chargerPhoto = { _, _ -> null },
                 onPhotographier = {},
                 onChoisirImage = {},
@@ -482,6 +602,7 @@ private fun EcranEquipementPreview() {
                 onAjouterUnite = {},
                 onRenommer = {},
                 onModifierFiche = {},
+                onDupliquer = {},
                 onSupprimer = {},
                 onFermer = {},
                 modifier = Modifier.height(600.dp),

@@ -42,6 +42,41 @@ data class Parametres(
     val modeGants: Boolean = false,
     val chronoAuto: Boolean = false,
     val tauxHoraire: Double = 0.0,
+    /**
+     * Ce qu'une heure de technicien **coûte à l'entreprise**, hors taxes.
+     *
+     * À ne pas confondre avec [tauxHoraire], qui est ce qu'on facture : entre
+     * les deux il y a le salaire chargé, et c'est tout l'écart qu'on cherche à
+     * mesurer. Les nommer distinctement est le seul moyen de ne pas les
+     * intervertir un jour de saisie rapide — et une inversion donnerait une
+     * marge négative sur une intervention rentable.
+     *
+     * Zéro veut dire « non renseigné », et l'écran réclame alors la valeur
+     * plutôt que d'afficher une marge égale à la recette : un chiffre juste par
+     * accident ne se distingue pas d'un vrai.
+     */
+    val coutHoraireInterne: Double = 0.0,
+    /**
+     * Le coefficient appliqué au prix d'achat d'un article faute de prix de
+     * vente sur sa fiche.
+     *
+     * Le magasin sert de tarifaire autant que d'inventaire, et tous les articles
+     * n'ont pas un prix de vente arrêté : celui qu'on commande trois fois par an
+     * se chiffre au coefficient, celui qu'on pose toutes les semaines a son prix.
+     * Ce réglage est ce qui fait marcher le premier cas sans imposer une saisie
+     * au second.
+     *
+     * C'est un **coefficient** et non un taux de marque, parce que c'est ce qu'un
+     * frigoriste applique : ×1,4 se pose de tête devant un client, « 29 % de
+     * marque » ne se pose pas. Voir [Marge] pour les trois façons de dire la même
+     * chose, et pourquoi elles ne se confondent pas.
+     *
+     * Zéro veut dire **non réglé**, et non « coefficient nul » : le devis propose
+     * alors le prix d'achat tel quel et le dit, plutôt que de poser une ligne à
+     * zéro euro chez un vrai client. Même règle que le taux de pénalités et que
+     * le coût horaire interne.
+     */
+    val coefficientMateriel: Double = 0.0,
     val tauxTva: Double = 20.0,
     /**
      * L'entreprise est assujettie à la TVA.
@@ -94,15 +129,49 @@ data class Parametres(
     val minimumDeplacement: Double = 0.0,
     val refacturerPeages: Boolean = true,
     /**
-     * La clé du service de routage, saisie ici et nulle part ailleurs.
+     * Le délai de paiement accordé, en jours à compter de l'émission.
      *
-     * Elle ne peut pas vivre dans le dépôt, qui est public — même raison que la
-     * clé de signature, à ceci près que celle-ci est facturée à l'usage : une
-     * clé publiée se fait consommer par des inconnus aux frais de son
-     * propriétaire. Vide, le calcul automatique est simplement indisponible et
-     * la saisie à la main reste le chemin normal.
+     * Trente jours par défaut : c'est le délai supplétif du code de commerce,
+     * celui qui s'applique quand rien n'a été convenu. Il sert à calculer
+     * l'échéance **une fois, à l'émission** : elle est ensuite portée par la
+     * facture et ne bouge plus, parce qu'elle est imprimée dessus.
+     *
+     * La loi plafonne ce délai à soixante jours à compter de la facture (ou
+     * quarante-cinq jours fin de mois) ; l'écran le rappelle plutôt que de
+     * l'imposer, un délai plus court restant toujours licite.
      */
-    val cleItineraire: String = "",
+    val delaiPaiementJours: Int = 30,
+    /**
+     * Le taux annuel des pénalités de retard, en pourcentage.
+     *
+     * **Zéro veut dire « non fixé », pas « pas de pénalités »** — et la nuance
+     * est ce qui protège l'entreprise. Faute de taux convenu, celui qui
+     * s'applique de plein droit est le taux directeur de la BCE majoré de dix
+     * points ; le document le mentionne alors ainsi. Imprimer « 0 % » aurait été
+     * à la fois faux et une renonciation à un recours.
+     *
+     * Il n'est donc pas livré avec une valeur inventée, comme les prix du
+     * catalogue et pour la même raison : un taux sorti de nulle part partirait
+     * chez un vrai client sans que personne ne l'ait relu.
+     */
+    val tauxPenalitesRetard: Double = 0.0,
+    /**
+     * Ce que coûte le matériel repris d'un devis fournisseur : son prix HT, ou
+     * ce prix TVA comprise. Voir [CoutAchat].
+     */
+    val coutAchat: CoutAchat = CoutAchat.SELON_REGIME,
+    /**
+     * Les prix tapés à la main sur un devis — ligne libre, ligne retouchée — se
+     * saisissent TTC, l'application en déduisant le HT qui s'imprime. C'est la
+     * façon de « penser en TTC » sa main-d'œuvre sans retirer la TVA d'une
+     * ligne, ce qui serait faux pour une entreprise assujettie. Sans effet en
+     * franchise en base, où HT et TTC ne font qu'un.
+     */
+    val saisieTtc: Boolean = false,
+    /** Le devis affiche le TTC de chaque ligne sous son HT. */
+    val ttcParLigne: Boolean = false,
+    /** Le devis sépare ses totaux : matériel, main-d'œuvre et prestations, déplacement. */
+    val sousTotaux: Boolean = false,
     val derniereSauvegardeLe: Instant? = null,
     val modifieLe: Instant = Instant.EPOCH,
 ) {
@@ -137,8 +206,15 @@ data class Parametres(
             refacturerPeages = refacturerPeages,
         )
 
-    /** Le calcul automatique est possible : une clé a été saisie. */
-    val itineraireDisponible: Boolean get() = cleItineraire.isNotBlank()
+    /**
+     * Le calcul automatique est possible.
+     *
+     * Ce n'est **plus un réglage** : la clé du service vit dans le relais et non
+     * sur le téléphone, si bien que l'utilisateur n'a rien à saisir pour en
+     * disposer. La propriété reste ici parce que l'écran a besoin de savoir quoi
+     * proposer, mais elle ne dépend que de l'application elle-même.
+     */
+    val itineraireDisponible: Boolean get() = Itineraire.configure
 
     companion object {
 
@@ -154,5 +230,54 @@ data class Parametres(
          * impôts. L'omettre est un manquement ; l'écrire autrement aussi.
          */
         const val MENTION_FRANCHISE = "TVA non applicable, art. 293 B du CGI"
+
+        /**
+         * Le délai de paiement le plus long qu'on puisse convenir, en jours.
+         *
+         * Soixante jours à compter de la date de facture, plafond de l'article
+         * L. 441-10 du code de commerce. Ce n'est pas un garde-fou de confort :
+         * une échéance au-delà est nulle, et l'entreprise qui l'accorde s'expose
+         * à une amende administrative — c'est *elle* qui est sanctionnée, pas le
+         * client qui paie tard.
+         */
+        const val DELAI_MAXIMUM_JOURS = 60
+
+        /**
+         * Le plancher légal des pénalités de retard, en multiple du taux
+         * d'intérêt légal.
+         *
+         * Un taux convenu en dessous est inopposable, et c'est le taux BCE
+         * majoré de dix points qui reprend sa place. L'écran s'en sert pour
+         * avertir plutôt que pour corriger : c'est une clause commerciale, et la
+         * réécrire dans le dos de celui qui la saisit serait pire que de le
+         * prévenir.
+         */
+        const val PLANCHER_PENALITES = 3
+    }
+}
+
+/**
+ * Le coût d'achat du matériel repris d'un devis fournisseur, qui n'annonce que
+ * des prix hors taxes.
+ *
+ * La question n'a pas la même réponse selon l'entreprise : **assujettie**, elle
+ * récupère la TVA payée au fournisseur, et son coût est le HT ; **en franchise
+ * en base**, elle la paie sans la récupérer, et son coût réel est le TTC — y
+ * appliquer sa marge sur le HT, c'est vendre sous son prix de revient sans le
+ * voir. [SELON_REGIME] suit donc le régime réglé, et les deux autres le
+ * forcent ; la feuille d'import permet de toute façon de trancher autrement
+ * pour un devis donné.
+ */
+enum class CoutAchat(val libelle: String) {
+    SELON_REGIME("Selon le régime"),
+    HT("HT"),
+    TTC("TTC"),
+    ;
+
+    /** Le coût est-il TVA comprise, pour une entreprise [assujettie] ou non ? */
+    fun ttc(assujettie: Boolean): Boolean = when (this) {
+        SELON_REGIME -> !assujettie
+        HT -> false
+        TTC -> true
     }
 }

@@ -23,10 +23,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.frigopro.app.data.PointChecklist
+import com.frigopro.app.data.RentabiliteIntervention
 import com.frigopro.app.ui.composants.BoutonContour
 import com.frigopro.app.ui.composants.Carte
+import com.frigopro.app.ui.composants.Encart
 import com.frigopro.app.ui.composants.MargeEcran
 import com.frigopro.app.ui.composants.Section
+import com.frigopro.app.ui.composants.TuileChiffre
 import com.frigopro.app.ui.theme.LocalCibles
 import com.frigopro.app.ui.theme.LocalStatuts
 import com.frigopro.app.ui.theme.StyleChiffrePetit
@@ -74,6 +77,27 @@ fun OngletFiche(
             )
         }
 
+        // Le client mène à sa page : ce qu'il doit, ses autres interventions, son
+        // parc. Une intervention d'avant le carnet n'a pas de fiche à ouvrir, et
+        // la carte n'est alors pas proposée — un nom qui ne mène nulle part se lit
+        // déjà dans le titre.
+        val ouvrirClient = actions.onOuvrirClient
+        if (etat.client != null && ouvrirClient != null) {
+            Carte(contour = true, onClick = ouvrirClient) {
+                Text(
+                    text = "CLIENT",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(text = etat.client.nom, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Voir sa fiche ›",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
         // L'adresse et les deux gestes du terrain. Ils ne s'affichent que
         // lorsqu'ils mènent quelque part : un bouton « Appeler » sur un client
         // sans numéro est un bouton qui trahit.
@@ -107,9 +131,37 @@ fun OngletFiche(
             }
         }
 
+        // Ce qui manque est dit, et mène à la feuille qui le saisit. Les deux
+        // boutons disparaissaient sans un mot pour tout client inscrit depuis la
+        // tournée, où ni l'adresse ni le téléphone n'étaient demandés : on
+        // croyait la fonction absente. La feuille ne complète la fiche que là où
+        // elle est vide.
+        val sansAdresse = client?.localisable != true
+        val sansTelephone = client?.appelable != true
+        if (sansAdresse || sansTelephone) {
+            Encart(
+                texte = when {
+                    sansAdresse && sansTelephone ->
+                        "Ni adresse ni téléphone sur la fiche du client : « Y aller » et " +
+                            "« Appeler » ne peuvent pas se proposer."
+                    sansAdresse -> "Pas d'adresse sur la fiche du client : « Y aller » ne peut pas se proposer."
+                    else -> "Pas de téléphone sur la fiche du client : « Appeler » ne peut pas se proposer."
+                },
+                complement = when {
+                    sansAdresse && sansTelephone -> "Ajouter l'adresse et le téléphone"
+                    sansAdresse -> "Ajouter l'adresse"
+                    else -> "Ajouter le téléphone"
+                },
+                onClick = actions.onModifierFiche,
+            )
+        }
+
         val machine = etat.equipement
         if (machine != null || intervention.equipementNom.isNotBlank()) {
-            Carte(contour = true) {
+            // La machine mène à sa fiche — photos de la plaque, historique —, et
+            // seulement si elle existe encore : une machine supprimée depuis ne
+            // laisse que son nom recopié.
+            Carte(contour = true, onClick = actions.onOuvrirMachine?.takeIf { machine != null }) {
                 Text(
                     text = "ÉQUIPEMENT",
                     style = MaterialTheme.typography.labelSmall,
@@ -129,6 +181,13 @@ fun OngletFiche(
                         text = plaque,
                         style = StyleChiffrePetit,
                         color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                if (machine != null && actions.onOuvrirMachine != null) {
+                    Text(
+                        text = "Voir sa fiche ›",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -169,7 +228,97 @@ fun OngletFiche(
             onClick = actions.onCreerDevis,
             modifier = Modifier.fillMaxWidth(),
         )
+
+        // « Facturer » a quitté ce volet pour celui du Rapport, où la clôture
+        // mène : c'est là qu'on arrive une fois le travail clos.
+
+        SectionRentabilite(rentabilite = etat.rentabilite)
         EspaceVertical(24)
+    }
+}
+
+/**
+ * Ce que l'intervention a coûté, et ce qu'elle rapporte.
+ *
+ * ## En bas de la fiche, et c'est voulu
+ *
+ * Ce n'est pas une information de terrain : elle ne sert ni à trouver le client,
+ * ni à savoir quoi vérifier. Elle se lit **après coup**, souvent le soir, et la
+ * mettre en haut l'aurait fait passer devant l'adresse et la checklist — qui
+ * sont, elles, ce pour quoi on ouvre cet écran.
+ *
+ * ## Ce que l'encart dit, et ce qu'il refuse de dire
+ *
+ * Une marge sur **coûts directs** : le temps, les pièces, le fluide. Ni le
+ * camion, ni l'assurance, ni les heures de bureau — le dire est le point, parce
+ * qu'un technicien qui lirait « 256 € » en croyant que c'est ce qui lui reste
+ * facturerait trop bas l'année suivante.
+ *
+ * Sans coût horaire renseigné, l'écran **réclame le réglage** au lieu d'afficher
+ * une marge égale à la recette : un chiffre juste par accident ne se distingue
+ * pas d'un vrai.
+ */
+@Composable
+private fun SectionRentabilite(rentabilite: RentabiliteIntervention) {
+    val statuts = LocalStatuts.current
+
+    Section(intitule = "Coût et marge") {
+        if (!rentabilite.chiffrable) {
+            Encart(
+                texte = "Pour connaître la marge de cette intervention, renseignez le coût " +
+                    "horaire interne dans les Réglages, et le prix d'achat des pièces " +
+                    "posées. Sans eux la marge vaudrait exactement la recette, ce qui " +
+                    "serait flatteur et faux.",
+            )
+            return@Section
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CarteInfo(
+                intitule = "Coût direct",
+                valeur = Nombres.enEuros(rentabilite.coutDirect),
+                modifier = Modifier.weight(1f),
+            )
+            CarteInfo(
+                intitule = "Facturé HT",
+                valeur = rentabilite.recetteHt?.let { Nombres.enEuros(it) } ?: "—",
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        val marge = rentabilite.marge
+        if (marge == null) {
+            Encart(
+                texte = "Pas encore facturée : il n'y a donc pas de marge à calculer. " +
+                    "Zéro se lirait « ça n'a rien rapporté », ce qui serait faux.",
+            )
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TuileChiffre(
+                    valeur = Nombres.enEuros(marge),
+                    libelle = "marge directe",
+                    modifier = Modifier.weight(1f),
+                    couleur = if (rentabilite.aPerte) statuts.urgence else statuts.termine,
+                )
+                rentabilite.tauxDeMarque?.let {
+                    TuileChiffre(
+                        valeur = "${Nombres.enTexte(it)} %",
+                        libelle = "taux de marque",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "Main-d'œuvre ${Nombres.enEuros(rentabilite.coutMainDoeuvre)} · " +
+                "pièces ${Nombres.enEuros(rentabilite.coutPieces)} · " +
+                "fluide ${Nombres.enEuros(rentabilite.coutFluide)}. " +
+                "Le véhicule, l'assurance et les heures de bureau n'y sont pas : " +
+                "c'est une marge sur coûts directs, pas un résultat.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
