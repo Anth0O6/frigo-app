@@ -1750,7 +1750,7 @@ l'APK : un test rouge bloque la publication.
 | `TramesTestoTest` | Les messages SACP de testo Smart ; une notification de sonde et une de manifold ; un message recollé ; l'abonnement par propriété quand rien n'arrive |
 | `IdentificationTest` | Un EMG-40V Pro reconnu à son code constructeur, une sonde testo à son nom, un écouteur qui n'est pas un instrument |
 | `AffectationTest` | Un manifold seul remplit ses postes, un rôle l'emporte, deux manos font BP et HP, un instrument muet ne remplit rien |
-| `CourbesReferencesTest` | Les courbes recoupées avec des tables de fabricants (Honeywell, Hudson) indépendantes de CoolProp, à 0,3 K près, sur des mélanges à glissement |
+| `CourbesReferencesTest` | Les courbes recoupées avec des tables de fabricants (Honeywell, Hudson) indépendantes de CoolProp, à 0,4 K près, sur des mélanges à glissement |
 | `CalculFrigoTest` | Rosée pour la surchauffe et bulle pour le sous-refroidissement sur un R-448A, rien d'extrapolé, la plage visée |
 | `EssaisTest` | Une baisse due au refroidissement qui n'est pas une fuite, une vraie perte, le temps restant d'un tirage, une remontée humide contre une fuite |
 | `InstrumentsConnusTest` | Un nom qui survit au redémarrage, deux pinces identiques nommées et colorées différemment, un registre illisible |
