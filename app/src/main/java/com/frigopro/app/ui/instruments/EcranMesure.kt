@@ -76,7 +76,7 @@ internal fun EcranMesureDirect(
         bas = {
             BarreActions {
                 BoutonContour(texte = "Qui mesure quoi", onClick = onSources, modifier = Modifier.weight(1f))
-                BoutonPlein(texte = "Enregistrer le relevé", onClick = onEnregistrer, modifier = Modifier.weight(1f), actif = mesure.valeurs.isNotEmpty())
+                BoutonPlein(texte = "Enregistrer la mesure", onClick = onEnregistrer, modifier = Modifier.weight(1f), actif = mesure.valeurs.isNotEmpty())
             }
         },
     ) {

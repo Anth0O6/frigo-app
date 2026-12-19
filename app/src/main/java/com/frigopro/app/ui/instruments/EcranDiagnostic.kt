@@ -86,6 +86,7 @@ internal fun EcranDiagnostic(
     onDemarrer: () -> Unit,
     onArreter: () -> Unit,
     onJoindre: () -> Unit,
+    onEnregistrerMesure: () -> Unit,
     onRetour: () -> Unit,
 ) {
     var choixFluide by remember { mutableStateOf(false) }
@@ -104,7 +105,7 @@ internal fun EcranDiagnostic(
                 if (diagnostic.enregistrement) {
                     BoutonPlein(texte = "Arrêter", onClick = onArreter, modifier = Modifier.weight(1f), couleur = AValider)
                 } else {
-                    BoutonPlein(texte = "Enregistrer", onClick = onDemarrer, modifier = Modifier.weight(1f))
+                    BoutonPlein(texte = "Suivre le régime", onClick = onDemarrer, modifier = Modifier.weight(1f))
                 }
             }
         },
@@ -139,6 +140,13 @@ internal fun EcranDiagnostic(
                     if (paire.size == 1) Column(modifier = Modifier.weight(1f)) {}
                 }
             }
+            // Garder la mesure, avec la météo du lieu et la session qui a précédé :
+            // c'est ce qu'on compare des mois plus tard, ou qu'on confie à une IA.
+            BoutonContour(
+                texte = "Enregistrer la mesure et la météo",
+                onClick = onEnregistrerMesure,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         CarteStabilite(diagnostic)
@@ -277,7 +285,7 @@ private fun CarteStabilite(d: EtatDiagnostic) {
     val s = d.stabilite
     when {
         !d.enregistrement && d.points.isEmpty() -> Encart(
-            texte = "Relevé ponctuel. Touchez « Enregistrer » et laissez tourner trois minutes au moins : le diagnostic attendra que la machine soit stabilisée, et les courbes montreront ce qu'un relevé seul ne montre pas.",
+            texte = "Relevé ponctuel. Touchez « Suivre le régime » et laissez tourner trois minutes au moins : le diagnostic attendra que la machine soit stabilisée, et les courbes montreront ce qu'un relevé seul ne montre pas.",
         )
         s.etat == EtatStabilite.STABLE -> Encart(texte = "Installation stabilisée sur les trois dernières minutes : le diagnostic porte sur un régime établi.", accent = Termine)
         s.etat == EtatStabilite.EN_MOUVEMENT -> Encart(

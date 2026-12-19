@@ -1172,3 +1172,44 @@ val MIGRATION_22_23 = object : Migration(22, 23) {
         db.execSQL("ALTER TABLE `parametres` ADD COLUMN `sousTotaux` INTEGER NOT NULL DEFAULT 0")
     }
 }
+
+/**
+ * Les mesures enregistrées : **une table et trois index**, rien d'autre.
+ *
+ * Tout y est ajout, comme pour les sites ou le magasin : aucune ligne existante
+ * n'a à changer, et une base en service arrive avec une table vide — il n'y avait
+ * pas de mesures gardées. Les liens vers l'intervention et la machine sont
+ * **nullables** et sans clé étrangère, comme ceux du journal des visites : une
+ * mesure survit à l'intervention qu'elle désignait, et en garde les copies.
+ * L'index sur `prisLe` sert l'ordre de l'écran, les deux autres suivent les liens,
+ * comme partout ailleurs dans le schéma.
+ */
+val MIGRATION_23_24 = object : Migration(23, 24) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        SQL_MESURES_V24.forEach(db::execSQL)
+    }
+}
+
+/** Le DDL de la table, tel que Room l'écrit dans `24.json`. */
+internal val SQL_MESURES_V24: List<String> = listOf(
+    "CREATE TABLE IF NOT EXISTS `mesures_enregistrees` (`id` TEXT NOT NULL, `prisLe` " +
+        "INTEGER NOT NULL, `fluide` TEXT NOT NULL, `mode` TEXT NOT NULL, `application` " +
+        "TEXT NOT NULL, `detendeur` TEXT NOT NULL, `bpBar` REAL, `hpBar` REAL, " +
+        "`aspirationC` REAL, `liquideC` REAL, `repriseC` REAL, `soufflageC` REAL, " +
+        "`exterieurC` REAL, `evaporationC` REAL, `condensationC` REAL, `surchauffeK` " +
+        "REAL, `sousRefroidissementK` REAL, `saisiesManuelles` TEXT NOT NULL, " +
+        "`interventionId` TEXT, `interventionLibelle` TEXT NOT NULL, `equipementId` TEXT," +
+        " `equipementNom` TEXT NOT NULL, `clientNom` TEXT NOT NULL, `notes` TEXT NOT " +
+        "NULL, `latitude` REAL, `longitude` REAL, `lieu` TEXT NOT NULL, `origineLieu` " +
+        "TEXT NOT NULL, `meteoTemperatureC` REAL, `meteoHumiditePourcent` REAL, " +
+        "`meteoPressionMerHpa` REAL, `meteoVentMs` REAL, `meteoVentDirectionDeg` REAL, " +
+        "`meteoNebulositePourcent` REAL, `meteoSymbole` TEXT NOT NULL, `meteoValableLe` " +
+        "INTEGER, `meteoSource` TEXT NOT NULL, `serie` TEXT NOT NULL, `modifieLe` INTEGER" +
+        " NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_mesures_enregistrees_prisLe` ON " +
+        "`mesures_enregistrees` (`prisLe`)",
+    "CREATE INDEX IF NOT EXISTS `index_mesures_enregistrees_interventionId` ON " +
+        "`mesures_enregistrees` (`interventionId`)",
+    "CREATE INDEX IF NOT EXISTS `index_mesures_enregistrees_equipementId` ON " +
+        "`mesures_enregistrees` (`equipementId`)",
+)
