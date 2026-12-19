@@ -46,7 +46,7 @@ et un **tirage au vide** jugé sur sa remontée.
 | UI | Jetpack Compose + Material 3 |
 | Persistance | Room (SQLite local), KSP pour la génération |
 | Travail différé | WorkManager, pour le seul rappel des factures échues |
-| Polices | Barlow et IBM Plex Mono, **embarquées** (`res/font`) |
+| Polices | Roboto, celle du système (aucune police embarquée depuis la refonte « Professional Minimal ») |
 | minSdk / targetSdk / compileSdk | 26 / 36 / 36 |
 | Build | Gradle (wrapper committé), AGP, catalogue de versions `gradle/libs.versions.toml` |
 | JDK | 17 (source/target et `jvmTarget`) |
@@ -191,6 +191,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │       ├── EcranSemaine.kt      # le planning des cinq jours ouvrés
 │       │       ├── FriseHoraire.kt      # le temps en hauteur, les créneaux dessus
 │       │       ├── EcranAujourdhui.kt   # Aujourd'hui : « et maintenant ? », puis la journée
+│       │       ├── AccesRapides.kt      # les raccourcis de l'accueil, après ce qui presse
 │       │       ├── AujourdhuiViewModel.kt
 │       │       ├── AujourdhuiRoute.kt
 │       │       ├── OngletFiche.kt       # créneau, adresse, machine, checklist
@@ -702,9 +703,12 @@ Découpage en trois couches, sens de dépendance `ui → data` uniquement :
     ouvre à chaque mise en service, manomètres en main, et c'est l'utilisateur
     qui l'a demandé en onglet. C'est le **sixième**, et l'historique qui suit dit
     ce qu'avait coûté le précédent : des libellés abrégés. Ce coût-là n'est pas
-    repayé : les libellés passent en **Barlow condensé** à la même taille, et
-    « Aujourd'hui », le plus long, tient en 51 points là où six onglets sur un
-    écran de 320 en laissent 53 — mesuré sur la police embarquée, pas estimé.
+    repayé : la barre est dessinée par `BarreOnglets` et non par la
+    `NavigationBar` de Material, dont la marge entre éléments rognait
+    « Planning » en « Plannin » ; chaque onglet prend sa part entière de la
+    largeur. Le premier onglet s'appelle **Accueil**, le nom que lui donne la
+    maquette de la refonte : « Aujourd'hui » ne tenait en 53 points qu'en Barlow
+    condensé, et l'écran garde « Aujourd'hui » pour titre de sa journée.
     Rien n'est abrégé, et un septième demanderait de reprendre cette décision.
   - La feuille de saisie d'une intervention est posée **une seule fois, par la
     coquille**. Le retour système à la racine d'un onglet ramène à
@@ -1286,30 +1290,47 @@ Découpage en trois couches, sens de dépendance `ui → data` uniquement :
   qui disparaît avec la ligne : le temps chronométré, la signature du client, le
   numéro attribué. Ce qui s'est passé sur place ne se retrouve pas, et l'annuler
   par `Snackbar` aurait demandé de garder la ligne en attente quelque part.
-- **`ui.theme`** — thème Material 3 **sombre par défaut**, direction
-  « Instrument de mesure » choisie sur maquette parmi cinq : fond OLED
-  `#050607`, panneaux `#101316`, angles serrés (4 à 14 dp) plutôt que des cartes
-  très arrondies, et **trois rôles de couleur** — ambre `#FFB224` pour ce qui est
-  en cours et ce qui alerte, cyan `#2ED3E6` pour l'action et le fait accompli,
-  framboise `#FF3B5C` pour la seule urgence ; le prévu reste gris. Trois
-  luminances distinctes, pour qu'un daltonien ne les confonde pas. Le thème clair
-  garde les rôles en teintes assombries (`#8F5A00`, `#00788A`, `#C8102E`).
-  L'intervention en cours et le chronomètre qui tourne sont ambre et non plus
-  rouges : la framboise ne dit plus que l'urgence, si bien qu'elle se voit
-  toujours.
-  Les couleurs dynamiques (Material You) ont été retirées : elles se justifiaient
-  tant que l'application n'avait pas d'identité propre, mais maintenant qu'une
-  couleur *signifie* quelque chose — l'ambre est l'intervention en cours et
-  l'alerte, le cyan est l'action et le fait accompli — laisser le fond d'écran du
-  téléphone les repeindre reviendrait à effacer une information. Les polices sont
-  **embarquées** plutôt que téléchargées : l'application revendique de fonctionner
-  hors ligne, et un fournisseur de polices la ferait démarrer en Roboto au fond
-  d'une chambre froide. `LocalCibles` porte la taille des cibles tactiles, que le
-  **mode gants** fait passer de 56 à 68 dp.
+- **`ui.theme`** — thème Material 3, direction **« Professional Minimal »**
+  (refonte de décembre 2026, d'après la maquette fournie par l'utilisateur ; elle
+  remplace la direction « Instrument de mesure », fond OLED, ambre et cyan).
+  La charte : bleu principal `#0D6EFD` pour l'action, bleu secondaire `#00B4FF`
+  (devis, information), accent chaud `#FF8A00` pris à la flamme du logo (ce qui
+  est à relancer), succès `#22C55E`, avertissement `#F59E0B` (en cours, alerte),
+  erreur `#EF4444` (la seule urgence) ; fonds `#F8FAFC` et `#0F172A`, surfaces en
+  gris ardoise — cartes blanches cernées d'un filet en clair, anthracite en
+  sombre. Chaque signal existe en **deux luminances** (`Color.kt`) : la vive pour
+  le fond sombre, une assombrie qui passe le seuil de contraste sur blanc.
+  Les écrans ne choisissent jamais : `LocalStatuts` et le `colorScheme` tranchent,
+  et les anciens noms (`AValider`, `Termine`, `Urgence`, `Bleu`…) sont des
+  getters `@Composable` qui lisent le thème — ils étaient figés sur les teintes
+  sombres, si bien qu'un ambre vif s'imprimait sur blanc en thème clair. Le
+  thème sombre reste le défaut (`Parametres.themeSombre`).
+  Formes modérées et cohérentes : 8 dp sur une carte, 12 pour un bouton ou un
+  champ, 14 pour une carte, 20 pour une feuille ou une boîte ; puces de statut et
+  bascules en pilule (`FormePilule`). Typographie **Roboto**, celle du système —
+  hors ligne par nature, ce qui était la seule raison d'embarquer Barlow —, H1
+  24 sp gras, H2 20, H3 16 demi-gras, corps 14, secondaire 12 ; les chiffres en
+  chasse tabulaire (`tnum`), qui aligne les montants et empêche le chronomètre
+  de trembler sans police à chasse fixe. Les intitulés de section sont en casse
+  de phrase, et non plus en capitales espacées.
+  Les couleurs dynamiques (Material You) restent écartées : une couleur
+  *signifie* quelque chose, et laisser le fond d'écran du téléphone la repeindre
+  reviendrait à effacer une information. `LocalCibles` porte la taille des cibles
+  tactiles, que le **mode gants** fait passer de 56 à 68 dp.
 - **`ui.composants`** — le vocabulaire visuel commun aux écrans : `Carte`,
   `Section`, `TuileChiffre`, `Puce`, `BoutonPlein`, `BoutonCarre`, `Encart`,
   `ChampChiffre`, `ChampRecherche`, `RangeePastilles`, `RangeeOnglets`,
-  `Cadran`, `Reglette`, `LigneAlerte`. La
+  `Cadran`, `Reglette`, `LigneAlerte`, et depuis la refonte `LogoFrigoPro`,
+  `BarreMarque`, `BarreOnglets` et `couleursBarreHaut`. **Le logo n'est jamais
+  redessiné** : `LogoFrigoPro` superpose les deux couches que
+  `design/genere-icones.py` tire du logo source, si bien que l'en-tête et l'icône
+  du téléphone sont la même image. `BarreMarque` — logo, nom, « Froid ·
+  Climatisation · PAC » et la roue des Réglages — est posée une fois par la
+  coquille en tête de chaque onglet : la roue n'était qu'en tête d'« Aujourd'hui »,
+  et les Réglages ne s'ouvraient que depuis un onglet sur six. L'accueil porte
+  enfin des **accès rapides** (`AccesRapides.kt`) — six destinations et quatre
+  outils frigorifiques —, *après* ce qui demande une action : un raccourci n'est
+  pas une réponse à « et maintenant ? ». La
   maquette répète partout les mêmes formes ;
   les nommer une fois évite qu'elles divergent écran par écran, ce qui est
   exactement ce qui arrive quand chacun recopie un `Box` et ses marges.

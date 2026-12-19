@@ -1,5 +1,6 @@
 package com.frigopro.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,10 +124,11 @@ internal fun PastillesSemaine(jour: LocalDate, onJourChoisi: (LocalDate) -> Unit
                 modifier = Modifier.weight(1f),
                 shape = MaterialTheme.shapes.medium,
                 color = if (retenu) {
-                    MaterialTheme.colorScheme.onBackground
+                    MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.surfaceContainer
                 },
+                border = if (retenu) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 onClick = { onJourChoisi(date) },
             ) {
                 Column(
@@ -137,7 +139,7 @@ internal fun PastillesSemaine(jour: LocalDate, onJourChoisi: (LocalDate) -> Unit
                         text = jourSemaineCourt(date),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (retenu) {
-                            MaterialTheme.colorScheme.background
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -147,7 +149,7 @@ internal fun PastillesSemaine(jour: LocalDate, onJourChoisi: (LocalDate) -> Unit
                         text = "${date.dayOfMonth}",
                         style = StyleChiffrePetit,
                         color = if (retenu) {
-                            MaterialTheme.colorScheme.background
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
@@ -378,7 +380,7 @@ internal fun LigneCompacte(
                 )
             }
             if (intervention.urgente && !terminee) {
-                Puce(texte = "URGENCE", couleur = AValider, fond = AValider.copy(alpha = 0.16f))
+                Puce(texte = "Urgence", couleur = AValider, fond = AValider.copy(alpha = 0.16f))
             }
             // Un bouton, et pas seulement l'appui long. L'appui long est resté la
             // convention des cartes du projet, mais il ne se devine pas : corriger

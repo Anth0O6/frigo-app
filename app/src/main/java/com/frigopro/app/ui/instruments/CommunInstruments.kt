@@ -42,9 +42,9 @@ import com.frigopro.app.data.instruments.Lecture
 import com.frigopro.app.ui.Nombres
 import com.frigopro.app.ui.composants.BoutonCarre
 import com.frigopro.app.ui.composants.MargeEcran
-import com.frigopro.app.ui.theme.AValider
-import com.frigopro.app.ui.theme.CouleurDevis
-import com.frigopro.app.ui.theme.Termine
+import com.frigopro.app.ui.theme.Avertissement
+import com.frigopro.app.ui.theme.BleuSecondaire
+import com.frigopro.app.ui.theme.Succes
 import kotlin.math.log10
 
 /**
@@ -54,12 +54,12 @@ import kotlin.math.log10
  * une sonde rouge ferait croire à une alerte.
  */
 val CouleursSondes: List<Color> = listOf(
-    Termine,
-    AValider,
-    CouleurDevis,
+    Succes,
+    Avertissement,
+    BleuSecondaire,
     Color(0xFF6EE7A0),
     Color(0xFFFF8AC8),
-    Color(0xFFE6E9EC),
+    Color(0xFF94A3B8),
 )
 
 fun couleurSonde(indice: Int): Color = CouleursSondes[Math.floorMod(indice, CouleursSondes.size)]

@@ -1,127 +1,118 @@
 package com.frigopro.app.ui.theme
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 /**
- * Palette de l'application : la direction « Instrument de mesure ».
+ * Palette de l'application : la direction « Professional Minimal ».
  *
- * L'écran se lit comme un manomètre numérique — fond OLED noir, panneaux à
- * peine plus clairs, gros chiffres à chasse fixe. **Trois rôles de couleur**, et
- * trois luminances bien distinctes pour qu'un daltonien ne les confonde pas :
- * l'**ambre** pour ce qui est en cours et ce qui alerte, le **cyan** pour
- * l'action et le fait accompli, la **framboise** pour l'urgence. Ce qui est
- * seulement prévu reste **gris** : « à venir » n'appelle aucun geste, et une
- * liste de journée toute en couleur n'en signalerait plus aucune. Les noms historiques des constantes sont gardés — `Bleu` est l'action,
- * `AValider` l'ambre — pour ne pas réécrire chaque écran.
+ * Elle remplace la direction « Instrument de mesure » (fond OLED, ambre et
+ * cyan) et reprend la charte de la maquette de refonte : un **bleu principal**
+ * pour l'action, un bleu ciel en second, un **accent chaud** orangé qui rappelle
+ * la flamme du logo, et les trois couleurs de signal que tout le monde lit sans
+ * légende — vert fait, ambre attention, rouge urgence. Les surfaces sont des
+ * gris ardoise : blancs sur fond très clair en thème clair, anthracite sur bleu
+ * nuit en thème sombre.
  *
- * Elle est **neutre et sombre** — un noir profond, des cartes gris anthracite —
- * pour que la seule couleur d'un écran soit celle qui porte une information.
- * C'est l'inverse d'un habillage : ici, voir de la couleur veut toujours dire
- * quelque chose, et cinq teintes suffisent à dire quoi (voir [CouleursStatut]).
+ * Ce qui ne change pas, c'est la règle : **une couleur porte une information**.
+ * Les teintes sont figées et non dérivées de Material You, parce qu'un rouge
+ * d'urgence repeint en vert par le fond d'écran effacerait cette information.
  *
- * Le fond est presque noir plutôt que gris foncé : sur les dalles OLED des
- * téléphones récents, un pixel noir est un pixel éteint, et l'application
- * s'allume vingt fois par jour dans une camionnette.
- *
- * Les valeurs sont figées et non dérivées de Material You. Laisser le fond
- * d'écran du téléphone repeindre un rouge d'urgence en vert effacerait une
- * information.
+ * Chaque teinte de signal existe en deux luminances : la vive de la maquette,
+ * lisible sur fond sombre, et une assombrie, qui passe le seuil de contraste
+ * sur blanc. Les écrans ne choisissent jamais entre les deux — ils lisent
+ * [LocalStatuts] ou le `colorScheme`, et le thème tranche.
  */
 
-// — Fonds, du plus profond au plus clair ——————————————————————————————————
+// — La charte, telle que la maquette la nomme ——————————————————————————————
 
-/** Fond de l'application. Noir, pour la dalle OLED. */
-val Noir = Color(0xFF050607)
+/** Le bleu principal : boutons, onglet retenu, liens. */
+val BleuPrincipal = Color(0xFF0D6EFD)
 
-/** Carte ordinaire. */
-val Carte = Color(0xFF101316)
+/** Le bleu secondaire : le ciel du flocon, les devis, l'information. */
+val BleuSecondaire = Color(0xFF00B4FF)
+
+/** L'accent chaud, pris à la flamme du logo : ce qui est à relancer. */
+val AccentChaud = Color(0xFFFF8A00)
+
+val Succes = Color(0xFF22C55E)
+
+val Erreur = Color(0xFFEF4444)
+
+val Avertissement = Color(0xFFF59E0B)
+
+val FondClair = Color(0xFFF8FAFC)
+
+val FondSombre = Color(0xFF0F172A)
+
+// — Les gris ardoise, du plus clair au plus profond ——————————————————————————
+
+internal val Ardoise50 = Color(0xFFF8FAFC)
+internal val Ardoise100 = Color(0xFFF1F5F9)
+internal val Ardoise200 = Color(0xFFE2E8F0)
+internal val Ardoise300 = Color(0xFFCBD5E1)
+internal val Ardoise400 = Color(0xFF94A3B8)
+internal val Ardoise500 = Color(0xFF64748B)
+internal val Ardoise600 = Color(0xFF475569)
+internal val Ardoise700 = Color(0xFF334155)
+internal val Ardoise750 = Color(0xFF283548)
+internal val Ardoise800 = Color(0xFF1E293B)
+internal val Ardoise850 = Color(0xFF172033)
+internal val Ardoise900 = Color(0xFF0F172A)
+internal val Ardoise950 = Color(0xFF0A1020)
+
+// — Les teintes vives, pour le thème sombre ————————————————————————————————
 
 /**
- * Carte d'une ligne déjà faite.
- *
- * Un ton *sous* la carte ordinaire, et non au-dessus : ce qui est terminé doit
- * s'effacer du regard, pas le retenir.
+ * Le bleu principal éclairci d'un cran : #0D6EFD sur un fond bleu nuit passe
+ * sous le seuil de lecture d'un lien, et l'action doit rester ce qu'on voit.
  */
-val CarteEteinte = Color(0xFF0B0D0F)
+internal val BleuNuit = Color(0xFF3D8BFF)
+internal val BleuNuitClair = Color(0xFF9CC3FF)
+internal val CielNuit = Color(0xFF38C5FF)
+internal val SuccesNuit = Color(0xFF34D27A)
+internal val ErreurNuit = Color(0xFFF26464)
+internal val AvertissementNuit = Color(0xFFF7B13A)
+internal val AccentNuit = Color(0xFFFF9A2E)
 
-/** Surface posée sur une carte : une puce, un champ, une vignette. */
-val Relief = Color(0xFF1A1F23)
+// — Les teintes assombries, pour le thème clair ————————————————————————————
 
-/** Filet de séparation, à peine visible et c'est voulu. */
-val Filet = Color(0xFF262C31)
+internal val CielJour = Color(0xFF0369A1)
+internal val SuccesJour = Color(0xFF15803D)
+internal val ErreurJour = Color(0xFFDC2626)
+internal val AvertissementJour = Color(0xFFB45309)
+internal val AccentJour = Color(0xFFC2410C)
 
-/** Trait discontinu : une zone à remplir, une ligne à ajouter. */
-val Pointille = Color(0xFF39414A)
+// — Les noms historiques, désormais suivant le thème ————————————————————————
 
-// — Textes ————————————————————————————————————————————————————————————————
-
-val Texte = Color(0xFFF4F5F6)
-
-/** Sous-titre, unité, légende. Le gris iOS à 55 %. */
-val TexteSecondaire = Color(0xFF9AA3AB)
-
-/** Intitulé de section, libellé d'onglet au repos. À 45 %. */
-val TexteTertiaire = Color(0xFF6E777F)
-
-/** Chevron, repère de liste — à la limite du lisible, et c'est le but. À 30 %. */
-val TexteEteint = Color(0xFF4A5259)
-
-// — Accent ————————————————————————————————————————————————————————————————
-
-/** L'action : ce sur quoi on appuie pour que quelque chose arrive. */
-val Bleu = Color(0xFF2ED3E6)
-
-/** Bleu éclairci, pour un texte d'action sur un fond déjà bleuté. */
-val BleuClair = Color(0xFF7DE6F2)
-
-/** Texte posé sur un aplat de [Bleu]. */
-val SurBleu = Color(0xFF00262B)
-
-// — Les cinq statuts ——————————————————————————————————————————————————————
-
-/**
- * L'urgence, et l'intervention en cours.
- *
- * Les deux partagent le rouge à dessein : ce qu'on est en train de faire et ce
- * qui ne peut pas attendre appellent le même geste — y aller maintenant.
+/*
+ * Les écrans désignaient leurs couleurs de signal par ces noms, figés sur les
+ * teintes sombres : en thème clair, un ambre vif sur blanc ne passait aucun
+ * seuil. Ils sont gardés pour ne pas réécrire chaque écran, mais **lus dans le
+ * thème** : un getter `@Composable` sur [LocalStatuts], si bien qu'un même nom
+ * donne la teinte vive la nuit et l'assombrie le jour.
  */
-val Urgence = Color(0xFFFF3B5C)
 
-/** Ce qui est prévu et se déroulera comme prévu. */
-val Planifie = Color(0xFF9AA3AB)
+/** Ce qui est en cours, et ce qui alerte. */
+val AValider: Color @Composable get() = LocalStatuts.current.aValider
 
-/** Ce qui attend une décision : un devis à envoyer, une fiche à signer. */
-val AValider = Color(0xFFFFB224)
+/** Ce qui est prévu. */
+val Planifie: Color @Composable get() = LocalStatuts.current.planifie
 
-/** Le chiffrage, qui n'est ni du travail fait ni du travail promis. */
-val CouleurDevis = Color(0xFFA79BFF)
+/** Ce qui ne peut pas attendre. */
+val Urgence: Color @Composable get() = LocalStatuts.current.urgence
 
 /** Ce qui est fait. */
-val Termine = Color(0xFF2ED3E6)
+val Termine: Color @Composable get() = LocalStatuts.current.termine
 
-/** Texte posé sur un aplat de [Termine] : très sombre, pour que ça se lise. */
-val SurTermine = Color(0xFF00262B)
+/** Le chiffrage, qui n'est ni du travail fait ni du travail promis. */
+val CouleurDevis: Color @Composable get() = LocalStatuts.current.devis
 
-// — Clair, quand le technicien coupe le thème sombre ——————————————————————
+/** L'action : ce sur quoi on appuie pour que quelque chose arrive. */
+val Bleu: Color @Composable get() = LocalStatuts.current.action
 
-/** Le gris de fond d'iOS en clair, et non un blanc pur qui éblouirait. */
-val Jour = Color(0xFFF4F5F6)
+/** Un texte d'action posé sur un fond déjà teinté. */
+val BleuClair: Color @Composable get() = LocalStatuts.current.actionClaire
 
-val JourCarte = Color(0xFFFFFFFF)
-
-val JourFilet = Color(0xFFD5DADF)
-
-val JourTexte = Color(0xFF0B0D0F)
-
-val JourTexteSecondaire = Color(0xFF4E5860)
-
-/** Les teintes de statut assombries : sur blanc, les vives ne passent aucun seuil. */
-val BleuSombre = Color(0xFF00788A)
-
-val UrgenceSombre = Color(0xFFC8102E)
-
-val AValiderSombre = Color(0xFF8F5A00)
-
-val DevisSombre = Color(0xFF5B4BB5)
-
-val TermineSombre = Color(0xFF00788A)
+/** Trait discontinu : une zone à remplir, une ligne à ajouter. */
+val Pointille: Color @Composable get() = LocalStatuts.current.pointille

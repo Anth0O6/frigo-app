@@ -119,7 +119,7 @@ fun OngletReleves(
                 unite = "K",
                 plage = PLAGE_SOUS_REFROIDISSEMENT,
             )
-            IntituleSection(texte = "SAISIE")
+            IntituleSection(texte = "Saisie")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ChampChiffre(
                     libelle = "BP",
@@ -242,7 +242,7 @@ private fun CarteTempsPasse(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "TEMPS PASSÉ",
+                    text = "Temps passé",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

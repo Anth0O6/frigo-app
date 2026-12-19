@@ -81,7 +81,7 @@ internal fun EcranEssaiPression(
         },
     ) {
         Carte(relief = true) {
-            Text("PRESSION", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Pression", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(texteValeur(pressionActuelle, 2), style = StyleChiffre.copy(fontSize = StyleChiffre.fontSize * 2f))
                 Text("bar", style = StyleChiffrePetit, modifier = Modifier.padding(bottom = 8.dp))
@@ -208,7 +208,7 @@ internal fun EcranEssaiVide(
         },
     ) {
         Carte(relief = true) {
-            Text("VIDE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Vide", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     videActuel?.let { Nombres.enTexte(it, 0) } ?: "—",

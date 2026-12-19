@@ -204,6 +204,7 @@ internal fun DialogueFluide(fluide: String, onChoisir: (String) -> Unit, onFerme
     )
 }
 
+@Composable
 internal fun couleurPosition(p: Position?): Color = when (p) {
     Position.DANS_LA_CIBLE -> Termine
     Position.BAS, Position.HAUT -> AValider
@@ -215,7 +216,7 @@ private fun CarteEcart(titre: String, valeur: Double?, plage: Plage, detail: Str
     val position = valeur?.let { plage.position(it) }
     val couleur = couleurPosition(position).takeIf { it != Color.Unspecified } ?: MaterialTheme.colorScheme.onSurface
     Carte(modifier = modifier, relief = true) {
-        Text(titre.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(titre, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(texteValeur(valeur), style = StyleChiffre.copy(fontSize = StyleChiffre.fontSize * 1.6f), color = couleur)
             Text("K", style = StyleChiffrePetit, modifier = Modifier.padding(bottom = 6.dp))
@@ -247,7 +248,7 @@ private fun CartePression(
 ) {
     val instrument = source?.let { s -> instruments.firstOrNull { it.adresse == s.adresse } }
     Carte(modifier = modifier, liseré = couleur) {
-        Text(titre.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(titre, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(texteValeur(pression, 2), style = StyleChiffre)
             Text("bar", style = StyleChiffrePetit, modifier = Modifier.padding(bottom = 3.dp))

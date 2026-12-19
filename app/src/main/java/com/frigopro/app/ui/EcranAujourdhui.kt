@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -214,12 +213,12 @@ fun EcranAujourdhui(
     frise: Boolean,
     onBasculerVue: () -> Unit,
     /** La roue crantée : les Réglages, en plein écran, par la coquille. */
-    onOuvrirReglages: () -> Unit,
     modifier: Modifier = Modifier,
     recherche: RechercheJournee = RechercheJournee(),
     actionsRecherche: ActionsRecherche = ActionsRecherche(),
     aTraiter: ATraiter = ATraiter(),
     actionsATraiter: ActionsATraiter = ActionsATraiter(),
+    accesRapides: AccesRapides = AccesRapides(),
 ) {
     var selecteurOuvert by remember { mutableStateOf(false) }
     val aujourdhui = LocalDate.now()
@@ -254,7 +253,6 @@ fun EcranAujourdhui(
                 technicien = etat.technicien,
                 recherche = recherche,
                 actions = actionsRecherche,
-                onOuvrirReglages = onOuvrirReglages,
             )
             if (recherche.ouverte) {
                 ResultatsRecherche(
@@ -362,6 +360,17 @@ fun EcranAujourdhui(
                 }
 
                 blocATraiter(contenu = aTraiter, actions = actionsATraiter, aujourdhui = aujourdhui)
+
+                // Les raccourcis ne valent que sur aujourd'hui : un autre jour,
+                // l'écran est une journée qu'on consulte, pas un accueil.
+                if (estAujourdhui) {
+                    item(key = "acces-rapides") {
+                        BlocAccesRapides(
+                            actions = accesRapides,
+                            modifier = aLaMarge.padding(top = 8.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -400,7 +409,6 @@ private fun BarreAujourdhui(
     technicien: String,
     recherche: RechercheJournee,
     actions: ActionsRecherche,
-    onOuvrirReglages: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     // La loupe ouvre un champ où l'on écrit aussitôt : un champ qu'il faut
@@ -433,8 +441,8 @@ private fun BarreAujourdhui(
         } else {
             Text(
                 text = if (technicien.isBlank()) "Bonjour" else "Bonjour $technicien",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -443,11 +451,6 @@ private fun BarreAujourdhui(
                 icone = Icons.Filled.Search,
                 description = "Chercher une intervention",
                 onClick = actions.onOuvrir,
-            )
-            BoutonCarre(
-                icone = Icons.Filled.Settings,
-                description = "Réglages",
-                onClick = onOuvrirReglages,
             )
         }
     }
@@ -481,7 +484,7 @@ private fun EnTeteJour(
                 .clickable(onClick = onOuvrirSelecteur),
         ) {
             Text(
-                text = libelleDate(jour).uppercase(),
+                text = libelleDate(jour).replaceFirstChar { it.uppercase() },
                 style = StyleSection,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -1104,7 +1107,6 @@ private fun ApercuAujourdhui() {
             onItineraire = {},
             frise = false,
             onBasculerVue = {},
-            onOuvrirReglages = {},
             aTraiter = ATraiter(reglages = listOf(ReglageManquant.TAUX_HORAIRE)),
         )
     }

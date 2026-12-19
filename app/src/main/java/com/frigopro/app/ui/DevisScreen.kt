@@ -629,7 +629,7 @@ private fun PuceFacture(facture: DevisFacture) {
         else -> statuts.planifie
     }
     val texte = if (facture.statut == StatutFacture.BROUILLON) {
-        "FACTURE EN BROUILLON"
+        "Facture en brouillon"
     } else {
         facture.numero
     }
@@ -646,7 +646,7 @@ private fun PuceStatut(statut: StatutDevis) {
         StatutDevis.ACCEPTE -> statuts.termine
         StatutDevis.REFUSE -> statuts.urgence
     }
-    Puce(texte = statut.libelle.uppercase(), couleur = couleur, fond = couleur.copy(alpha = 0.16f))
+    Puce(texte = statut.libelle, couleur = couleur, fond = couleur.copy(alpha = 0.16f))
 }
 
 /**
@@ -786,7 +786,7 @@ fun EcranDevis(
             }
 
             if (fige) {
-                LigneLecture(intitule = "OBJET", valeur = devis.devis.objet.ifBlank { "Sans objet" })
+                LigneLecture(intitule = "Objet", valeur = devis.devis.objet.ifBlank { "Sans objet" })
             } else {
                 ChampTexte(libelle = "Objet", valeur = devis.devis.objet, onValeur = onObjet)
             }
@@ -798,7 +798,7 @@ fun EcranDevis(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "CLIENT",
+                            text = "Client",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -823,7 +823,7 @@ fun EcranDevis(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "MACHINE",
+                                text = "Machine",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1140,7 +1140,7 @@ private fun LigneDuDevis(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textDecoration = TextDecoration.LineThrough,
                     )
-                    Puce(texte = "OFFERT", couleur = vert, fond = vert.copy(alpha = 0.18f))
+                    Puce(texte = "Offert", couleur = vert, fond = vert.copy(alpha = 0.18f))
                 }
             } else if (tauxTtc != null) {
                 Column(horizontalAlignment = Alignment.End) {
