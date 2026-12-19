@@ -44,7 +44,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.frigopro.app.R
-import com.frigopro.app.ui.theme.Barlow
+import com.frigopro.app.ui.theme.Roboto
 import com.frigopro.app.ui.theme.FrigoProTheme
 import com.frigopro.app.ui.theme.StyleChiffrePetit
 import kotlinx.coroutines.delay
@@ -251,7 +251,7 @@ private fun ContenuDemarrage(ecoule: () -> Duration, version: String) {
                     translationY = (1f - p) * MONTEE_NOM.toPx()
                 },
                 color = Color.White,
-                fontFamily = Barlow,
+                fontFamily = Roboto,
                 fontWeight = FontWeight.Bold,
                 fontSize = 32.sp,
                 letterSpacing = 1.sp,

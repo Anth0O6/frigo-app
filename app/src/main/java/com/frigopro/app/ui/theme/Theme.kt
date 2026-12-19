@@ -19,70 +19,82 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 private val SchemaSombre = darkColorScheme(
-    primary = Bleu,
-    onPrimary = SurBleu,
-    primaryContainer = Bleu.copy(alpha = 0.20f),
-    onPrimaryContainer = BleuClair,
-    secondary = TexteSecondaire,
-    onSecondary = Noir,
-    secondaryContainer = Relief,
-    onSecondaryContainer = Texte,
-    tertiary = AValider,
-    onTertiary = Color(0xFF2A1800),
-    tertiaryContainer = AValider.copy(alpha = 0.16f),
-    onTertiaryContainer = AValider,
-    background = Noir,
-    onBackground = Texte,
-    surface = Noir,
-    onSurface = Texte,
-    surfaceVariant = Relief,
-    onSurfaceVariant = TexteSecondaire,
-    surfaceContainerLowest = Noir,
-    surfaceContainerLow = CarteEteinte,
-    surfaceContainer = Carte,
-    surfaceContainerHigh = Relief,
-    surfaceContainerHighest = Color(0xFF262C31),
-    outline = Filet,
-    outlineVariant = Color(0xFF1A1F23),
-    error = Urgence,
-    onError = Color(0xFF3A0A05),
+    primary = BleuNuit,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF13305E),
+    onPrimaryContainer = BleuNuitClair,
+    secondary = Ardoise400,
+    onSecondary = Ardoise900,
+    secondaryContainer = Ardoise750,
+    onSecondaryContainer = Ardoise100,
+    tertiary = AccentNuit,
+    onTertiary = Color(0xFF2A1500),
+    tertiaryContainer = Color(0xFF3A2410),
+    onTertiaryContainer = Color(0xFFFFC58A),
+    background = FondSombre,
+    onBackground = Ardoise100,
+    surface = FondSombre,
+    onSurface = Ardoise100,
+    surfaceVariant = Ardoise800,
+    onSurfaceVariant = Ardoise400,
+    surfaceContainerLowest = Ardoise950,
+    surfaceContainerLow = Ardoise850,
+    surfaceContainer = Ardoise800,
+    surfaceContainerHigh = Ardoise750,
+    surfaceContainerHighest = Ardoise700,
+    inverseSurface = Ardoise100,
+    inverseOnSurface = Ardoise900,
+    inversePrimary = BleuPrincipal,
+    outline = Ardoise700,
+    outlineVariant = Ardoise750,
+    error = ErreurNuit,
+    onError = Color.White,
+    errorContainer = Color(0xFF4A1518),
+    onErrorContainer = Color(0xFFFFB4B4),
+    scrim = Color.Black,
 )
 
 private val SchemaClair = lightColorScheme(
-    primary = BleuSombre,
+    primary = BleuPrincipal,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFCDEFF3),
-    onPrimaryContainer = Color(0xFF00363E),
-    secondary = JourTexteSecondaire,
+    primaryContainer = Color(0xFFE0ECFF),
+    onPrimaryContainer = Color(0xFF0A3E8F),
+    secondary = Ardoise600,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE6EAED),
-    onSecondaryContainer = JourTexte,
-    tertiary = AValiderSombre,
+    secondaryContainer = Ardoise100,
+    onSecondaryContainer = Ardoise900,
+    tertiary = AccentJour,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFE9C2),
-    onTertiaryContainer = Color(0xFF3A2400),
-    background = Jour,
-    onBackground = JourTexte,
-    surface = Jour,
-    onSurface = JourTexte,
-    surfaceVariant = Color(0xFFE6EAED),
-    onSurfaceVariant = JourTexteSecondaire,
+    tertiaryContainer = Color(0xFFFFEDD5),
+    onTertiaryContainer = Color(0xFF7C2D12),
+    background = FondClair,
+    onBackground = Ardoise900,
+    surface = FondClair,
+    onSurface = Ardoise900,
+    surfaceVariant = Ardoise100,
+    onSurfaceVariant = Ardoise600,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF9FAFB),
-    surfaceContainer = JourCarte,
-    surfaceContainerHigh = Color(0xFFEDF0F2),
-    surfaceContainerHighest = Color(0xFFE2E6E9),
-    outline = JourFilet,
-    outlineVariant = Color(0xFFE6EAED),
-    error = UrgenceSombre,
+    surfaceContainerLow = Ardoise50,
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = Ardoise100,
+    surfaceContainerHighest = Ardoise200,
+    inverseSurface = Ardoise800,
+    inverseOnSurface = Ardoise100,
+    inversePrimary = BleuNuitClair,
+    outline = Ardoise300,
+    outlineVariant = Ardoise200,
+    error = ErreurJour,
     onError = Color.White,
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF7F1D1D),
+    scrim = Color.Black,
 )
 
 /**
- * Les cinq teintes de statut, et rien d'autre en couleur sur un écran.
+ * Les teintes de signal, et rien d'autre en couleur sur un écran.
  *
  * Elles vivent dans le thème et non dans les écrans parce qu'elles changent
- * avec le mode clair : les teintes vives de la maquette ne passent aucun seuil
+ * avec le mode clair : les teintes vives de la charte ne passent aucun seuil
  * de contraste sur blanc, et une pastille illisible ne signale plus rien.
  */
 class Statuts(
@@ -91,40 +103,61 @@ class Statuts(
     val aValider: Color,
     val devis: Color,
     val termine: Color,
+    /** L'action, et le lien. */
+    val action: Color,
+    /** L'action, posée en texte sur un fond déjà teinté. */
+    val actionClaire: Color,
+    /** L'accent chaud : ce qui est à relancer. */
+    val relance: Color,
+    /** Le trait d'une zone à remplir. */
+    val pointille: Color,
 )
 
 private val StatutsSombres = Statuts(
-    urgence = Urgence,
-    planifie = Planifie,
-    aValider = AValider,
-    devis = CouleurDevis,
-    termine = Termine,
+    urgence = ErreurNuit,
+    planifie = BleuNuit,
+    aValider = AvertissementNuit,
+    devis = CielNuit,
+    termine = SuccesNuit,
+    action = BleuNuit,
+    actionClaire = BleuNuitClair,
+    relance = AccentNuit,
+    pointille = Ardoise600,
 )
 
 private val StatutsClairs = Statuts(
-    urgence = UrgenceSombre,
-    planifie = JourTexteSecondaire,
-    aValider = AValiderSombre,
-    devis = DevisSombre,
-    termine = TermineSombre,
+    urgence = ErreurJour,
+    planifie = BleuPrincipal,
+    aValider = AvertissementJour,
+    devis = CielJour,
+    termine = SuccesJour,
+    action = BleuPrincipal,
+    actionClaire = Color(0xFF0A58CA),
+    relance = AccentJour,
+    pointille = Ardoise300,
 )
 
 /** Les couleurs de statut en vigueur. Voir [Statuts]. */
-val LocalStatuts = staticCompositionLocalOf { StatutsSombres }
+val LocalStatuts = staticCompositionLocalOf { StatutsClairs }
 
 /**
- * Coins arrondis de la maquette : généreux, jamais circulaires.
+ * Coins arrondis : modérés et cohérents, du champ à la feuille.
  *
- * `large` est le rayon d'une carte de liste (18 dp) et `extraLarge` celui de la
- * carte héros (24 dp), qui est plus grande et doit le rester à l'œil.
+ * Une seule échelle pour toute l'application — 8 dp pour ce qui se pose sur
+ * une carte, 12 pour un bouton ou un champ, 14 pour une carte, 20 pour une
+ * feuille ou une boîte de dialogue. Les puces et pastilles de statut sont,
+ * elles, en pilule ([FormePilule]) : c'est ce qui les distingue d'un bouton.
  */
 private val Formes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(10.dp),
-    extraLarge = RoundedCornerShape(14.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(14.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
+
+/** La forme d'une puce de statut et d'une pastille de bascule. */
+val FormePilule = RoundedCornerShape(percent = 50)
 
 /**
  * Hauteur des cibles tactiles, et ce que le **mode gants** en fait.
@@ -166,9 +199,9 @@ private val CiblesGantees = Cibles(action = 68.dp, carre = 64.dp, case = 34.dp, 
 val LocalCibles = staticCompositionLocalOf { CiblesNormales }
 
 /**
- * Thème de l'application : **sombre par défaut**, et fidèle à la maquette.
+ * Thème de l'application, clair ou sombre, fidèle à la charte de la refonte.
  *
- * Les couleurs dynamiques (Material You) ont été retirées à dessein. Sur un
+ * Les couleurs dynamiques (Material You) restent écartées à dessein. Sur un
  * écran où le rouge veut dire « urgence » et le vert « fait », laisser le fond
  * d'écran du téléphone les redistribuer reviendrait à effacer une information.
  *

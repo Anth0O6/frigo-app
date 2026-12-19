@@ -85,7 +85,7 @@ fun OngletFiche(
         if (etat.client != null && ouvrirClient != null) {
             Carte(contour = true, onClick = ouvrirClient) {
                 Text(
-                    text = "CLIENT",
+                    text = "Client",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -106,7 +106,7 @@ fun OngletFiche(
             Carte {
                 if (client.adresseComplete.isNotBlank()) {
                     Text(
-                        text = "ADRESSE",
+                        text = "Adresse",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -163,7 +163,7 @@ fun OngletFiche(
             // laisse que son nom recopié.
             Carte(contour = true, onClick = actions.onOuvrirMachine?.takeIf { machine != null }) {
                 Text(
-                    text = "ÉQUIPEMENT",
+                    text = "Équipement",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -327,7 +327,7 @@ private fun SectionRentabilite(rentabilite: RentabiliteIntervention) {
 private fun CarteInfo(intitule: String, valeur: String, modifier: Modifier = Modifier) {
     Carte(modifier = modifier, forme = MaterialTheme.shapes.medium) {
         Text(
-            text = intitule.uppercase(),
+            text = intitule,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -41,7 +41,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +59,7 @@ import com.frigopro.app.data.Photo
 import com.frigopro.app.data.ReductionPhoto
 import com.frigopro.app.data.Releve
 import com.frigopro.app.data.StatutIntervention
+import com.frigopro.app.ui.composants.couleursBarreHaut
 import com.frigopro.app.ui.composants.BoutonContour
 import com.frigopro.app.ui.theme.FrigoProTheme
 import java.time.LocalDate
@@ -165,12 +165,7 @@ fun EcranEquipement(
                         onSupprimer = onSupprimer,
                     )
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
+                colors = couleursBarreHaut(),
             )
         },
     ) { innerPadding ->

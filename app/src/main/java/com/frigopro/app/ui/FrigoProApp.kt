@@ -15,12 +15,7 @@ import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.RequestQuote
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +26,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.frigopro.app.ui.instruments.InstrumentsRoute
 import com.frigopro.app.ui.instruments.VueInstruments
-import com.frigopro.app.ui.theme.BarlowCondense
+import com.frigopro.app.ui.composants.BarreMarque
+import com.frigopro.app.ui.composants.BarreOnglets
 
 /**
  * Les six onglets de l'application.
@@ -57,7 +53,7 @@ import com.frigopro.app.ui.theme.BarlowCondense
  * bascule ne porte plus de trois pastilles.
  */
 enum class Onglet(val libelle: String, val icone: ImageVector) {
-    AUJOURDHUI("Aujourd'hui", Icons.Filled.Today),
+    AUJOURDHUI("Accueil", Icons.Filled.Home),
     PLANNING("Planning", Icons.Filled.DateRange),
     CLIENTS("Clients", Icons.Filled.Contacts),
     FACTURES("Factures", Icons.Filled.RequestQuote),
@@ -216,125 +212,142 @@ fun FrigoProApp(modifier: Modifier = Modifier) {
                     ),
                 ),
         ) {
-            // Les Réglages **remplacent** l'onglet plutôt que de se poser dessus :
-            // l'onglet recouvert garderait ses rappels de retour, et le premier
-            // retour refermerait, sous les Réglages, une intervention qu'on ne
-            // voit pas. Rien n'est perdu à les retirer de la composition — les
-            // objets ouverts sont aux ViewModels et les vues à la coquille.
-            if (reglagesOuverts) {
-                ReglagesRoute(
-                    page = pageReglages,
-                    onPage = { pageReglages = it },
-                    onFermer = { reglagesOuverts = false },
-                )
-            } else {
-                when (onglet) {
-                    Onglet.AUJOURDHUI -> AujourdhuiRoute(
-                        onAllerAuxDevis = {
-                            facturation = VueFacturation.DEVIS
-                            onglet = Onglet.FACTURES
-                        },
-                        onAllerAuxFactures = {
-                            facturation = VueFacturation.FACTURES
-                            onglet = Onglet.FACTURES
-                        },
-                        onVoirMagasin = {
-                            atelier = VueAtelier.MAGASIN
-                            onglet = Onglet.ATELIER
-                        },
-                        onVoirEntretien = {
-                            planning = VuePlanning.ENTRETIEN
-                            gammesOuvertes = false
-                            onglet = Onglet.PLANNING
-                        },
-                        onVoirClients = { onglet = Onglet.CLIENTS },
-                        // Depuis une intervention : la page du client, machine
-                        // éventuellement ouverte refermée — sinon c'est elle que
-                        // l'onglet montrerait.
-                        onOuvrirClient = { client ->
-                            machines.onFermer()
-                            carnet.onOuvrirClient(client.id)
-                            onglet = Onglet.CLIENTS
-                        },
-                        onReglages = { page -> ouvrirReglages(page) },
-                    )
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (!reglagesOuverts) {
+                    BarreMarque(onReglages = { ouvrirReglages(null) })
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    // Les Réglages **remplacent** l'onglet plutôt que de se poser dessus :
+                    // l'onglet recouvert garderait ses rappels de retour, et le premier
+                    // retour refermerait, sous les Réglages, une intervention qu'on ne
+                    // voit pas. Rien n'est perdu à les retirer de la composition — les
+                    // objets ouverts sont aux ViewModels et les vues à la coquille.
+                    if (reglagesOuverts) {
+                        ReglagesRoute(
+                            page = pageReglages,
+                            onPage = { pageReglages = it },
+                            onFermer = { reglagesOuverts = false },
+                        )
+                    } else {
+                        when (onglet) {
+                            Onglet.AUJOURDHUI -> AujourdhuiRoute(
+                                onAllerAuxDevis = {
+                                    facturation = VueFacturation.DEVIS
+                                    onglet = Onglet.FACTURES
+                                },
+                                onAllerAuxFactures = {
+                                    facturation = VueFacturation.FACTURES
+                                    onglet = Onglet.FACTURES
+                                },
+                                onVoirMagasin = {
+                                    atelier = VueAtelier.MAGASIN
+                                    onglet = Onglet.ATELIER
+                                },
+                                onVoirEntretien = {
+                                    planning = VuePlanning.ENTRETIEN
+                                    gammesOuvertes = false
+                                    onglet = Onglet.PLANNING
+                                },
+                                onVoirClients = { onglet = Onglet.CLIENTS },
+                                // Depuis une intervention : la page du client, machine
+                                // éventuellement ouverte refermée — sinon c'est elle que
+                                // l'onglet montrerait.
+                                onOuvrirClient = { client ->
+                                    machines.onFermer()
+                                    carnet.onOuvrirClient(client.id)
+                                    onglet = Onglet.CLIENTS
+                                },
+                                onReglages = { page -> ouvrirReglages(page) },
+                                accesRapides = AccesRapides(
+                                    onClients = { onglet = Onglet.CLIENTS },
+                                    onPlanning = {
+                                        planning = VuePlanning.SEMAINE
+                                        onglet = Onglet.PLANNING
+                                    },
+                                    onDevis = {
+                                        facturation = VueFacturation.DEVIS
+                                        onglet = Onglet.FACTURES
+                                    },
+                                    onFactures = {
+                                        facturation = VueFacturation.FACTURES
+                                        onglet = Onglet.FACTURES
+                                    },
+                                    onMagasin = {
+                                        atelier = VueAtelier.MAGASIN
+                                        onglet = Onglet.ATELIER
+                                    },
+                                    onMesures = { onglet = Onglet.MESURES },
+                                    onOutil = { outil ->
+                                        outils.onOuvrir(outil)
+                                        atelier = VueAtelier.OUTILS
+                                        onglet = Onglet.ATELIER
+                                    },
+                                ),
+                            )
 
-                    Onglet.PLANNING -> PlanningRoute(
-                        vue = planning,
-                        onVue = { planning = it },
-                        gammesOuvertes = gammesOuvertes,
-                        onGammes = { gammesOuvertes = it },
-                        onAllerAAujourdhui = { onglet = Onglet.AUJOURDHUI },
-                    )
+                            Onglet.PLANNING -> PlanningRoute(
+                                vue = planning,
+                                onVue = { planning = it },
+                                gammesOuvertes = gammesOuvertes,
+                                onGammes = { gammesOuvertes = it },
+                                onAllerAAujourdhui = { onglet = Onglet.AUJOURDHUI },
+                            )
 
-                    // La page d'un client ouvre ses objets dans leur onglet :
-                    // le ViewModel partagé reçoit l'objet, la coquille change
-                    // d'onglet — le chemin de l'accueil vers une facture à
-                    // relancer et du Planning vers une intervention.
-                    Onglet.CLIENTS -> ClientsRoute(
-                        onOuvrirIntervention = { intervention ->
-                            detail.onOuvrir(intervention)
-                            onglet = Onglet.AUJOURDHUI
-                        },
-                        onOuvrirFacture = { facture ->
-                            factures.onOuvrir(facture)
-                            facturation = VueFacturation.FACTURES
-                            onglet = Onglet.FACTURES
-                        },
-                        onOuvrirDevis = { document ->
-                            devis.onOuvrir(document)
-                            facturation = VueFacturation.DEVIS
-                            onglet = Onglet.FACTURES
-                        },
-                    )
+                            // La page d'un client ouvre ses objets dans leur onglet :
+                            // le ViewModel partagé reçoit l'objet, la coquille change
+                            // d'onglet — le chemin de l'accueil vers une facture à
+                            // relancer et du Planning vers une intervention.
+                            Onglet.CLIENTS -> ClientsRoute(
+                                onOuvrirIntervention = { intervention ->
+                                    detail.onOuvrir(intervention)
+                                    onglet = Onglet.AUJOURDHUI
+                                },
+                                onOuvrirFacture = { facture ->
+                                    factures.onOuvrir(facture)
+                                    facturation = VueFacturation.FACTURES
+                                    onglet = Onglet.FACTURES
+                                },
+                                onOuvrirDevis = { document ->
+                                    devis.onOuvrir(document)
+                                    facturation = VueFacturation.DEVIS
+                                    onglet = Onglet.FACTURES
+                                },
+                            )
 
-                    Onglet.FACTURES -> FacturationRoute(
-                        vue = facturation,
-                        onVue = { facturation = it },
-                        // « Planifier » un devis accepté : la feuille de saisie
-                        // est déjà ouverte par la vue Devis, et c'est devant la
-                        // journée que la date se choisit.
-                        onAllerALaTournee = { onglet = Onglet.AUJOURDHUI },
-                    )
+                            Onglet.FACTURES -> FacturationRoute(
+                                vue = facturation,
+                                onVue = { facturation = it },
+                                // « Planifier » un devis accepté : la feuille de saisie
+                                // est déjà ouverte par la vue Devis, et c'est devant la
+                                // journée que la date se choisit.
+                                onAllerALaTournee = { onglet = Onglet.AUJOURDHUI },
+                            )
 
-                    Onglet.ATELIER -> AtelierRoute(
-                        vue = atelier,
-                        onVue = { atelier = it },
-                        onReglage = { page -> ouvrirReglages(page) },
-                    )
+                            Onglet.ATELIER -> AtelierRoute(
+                                vue = atelier,
+                                onVue = { atelier = it },
+                                onReglage = { page -> ouvrirReglages(page) },
+                            )
 
-                    Onglet.MESURES -> InstrumentsRoute(
-                        vue = mesures,
-                        onVue = { mesures = it },
-                    )
+                            Onglet.MESURES -> InstrumentsRoute(
+                                vue = mesures,
+                                onVue = { mesures = it },
+                            )
+                        }
+                    }
                 }
             }
         }
         if (!reglagesOuverts) {
-            NavigationBar {
-                Onglet.entries.forEach { cible ->
-                    NavigationBarItem(
-                        selected = onglet == cible,
-                        onClick = {
-                            if (onglet == cible) revenirAuDebut(cible) else onglet = cible
-                        },
-                        icon = { Icon(imageVector = cible.icone, contentDescription = null) },
-                        // Six onglets sur 320 points en laissent 53 à chacun, et
-                        // « Aujourd'hui » en demande 64 dans le style par défaut :
-                        // il serait rogné. En Barlow condensé, à la même taille,
-                        // il en demande 51 — le libellé tient entier, sans
-                        // abréviation. `maxLines` explicite : un retour à la
-                        // ligne décalerait toute la barre.
-                        label = {
-                            Text(
-                                text = cible.libelle,
-                                maxLines = 1,
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = BarlowCondense),
-                            )
-                        },
-                    )
-                }
-            }
+            BarreOnglets(
+                onglets = Onglet.entries,
+                retenu = onglet,
+                libelle = { it.libelle },
+                icone = { it.icone },
+                onChoisir = { cible ->
+                    if (onglet == cible) revenirAuDebut(cible) else onglet = cible
+                },
+            )
         }
     }
 

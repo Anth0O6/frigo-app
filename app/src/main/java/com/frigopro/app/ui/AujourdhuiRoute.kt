@@ -58,6 +58,8 @@ fun AujourdhuiRoute(
     /** Les Réglages en plein écran, sur une page ou sur le sommaire (`null`). */
     onReglages: (PageReglages?) -> Unit,
     modifier: Modifier = Modifier,
+    /** Les raccourcis de l'accueil, chacun mené par la coquille. */
+    accesRapides: AccesRapides = AccesRapides(),
     tournee: InterventionsViewModel = viewModel(factory = InterventionsViewModel.Factory),
     accueil: AujourdhuiViewModel = viewModel(factory = AujourdhuiViewModel.Factory),
     detail: InterventionViewModel = viewModel(factory = InterventionViewModel.Factory),
@@ -152,7 +154,6 @@ fun AujourdhuiRoute(
             onItineraire = { client -> contexte.ouvrirItineraire(client.adresseComplete) },
             frise = frise,
             onBasculerVue = tournee::onBasculerVue,
-            onOuvrirReglages = { onReglages(null) },
             recherche = RechercheJournee(
                 ouverte = rechercheOuverte,
                 saisie = recherche,
@@ -184,6 +185,7 @@ fun AujourdhuiRoute(
                     onVoirMagasin()
                 },
             ),
+            accesRapides = accesRapides,
             aTraiter = ATraiter(
                 impayees = impayees,
                 visites = visitesDues,

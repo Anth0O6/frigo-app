@@ -397,9 +397,9 @@ fun ListeFactures(
                 )
                 TuileChiffre(
                     valeur = "${compteurs.enRetard}",
-                    libelle = "en retard",
+                    libelle = "à relancer",
                     modifier = Modifier.weight(1f),
-                    couleur = statuts.urgence,
+                    couleur = statuts.relance,
                 )
                 TuileChiffre(
                     valeur = Nombres.enEurosCourt(compteurs.montantEnAttente),

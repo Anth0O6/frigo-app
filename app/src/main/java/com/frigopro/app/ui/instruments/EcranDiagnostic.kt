@@ -289,6 +289,7 @@ private fun CarteStabilite(d: EtatDiagnostic) {
     }
 }
 
+@Composable
 private fun couleurConstat(p: Position): Color = when (p) {
     Position.DANS_LA_CIBLE -> Termine
     Position.BAS, Position.HAUT -> AValider
@@ -394,6 +395,10 @@ private fun DiagrammePT(mesure: EtatMesure, diagnostic: EtatDiagnostic) {
     val pMin = visibles.minOf { minOf(it.bulleBarAbs, it.roseeBarAbs) }.coerceAtLeast(0.05)
     val pMax = visibles.maxOf { maxOf(it.bulleBarAbs, it.roseeBarAbs) }
     val style = TextStyle(fontSize = 10.sp, color = texte)
+    // Les teintes du thème sont lues ici : la lambda de dessin n'est pas un
+    // contexte de composition.
+    val teinteBp = BleuClair
+    val teinteHp = AValider
 
     Canvas(modifier = Modifier.fillMaxWidth().height(230.dp)) {
         val gauche = 34.dp.toPx()
@@ -430,28 +435,28 @@ private fun DiagrammePT(mesure: EtatMesure, diagnostic: EtatDiagnostic) {
                 style = Stroke(width = 3f, cap = StrokeCap.Round, pathEffect = if (pointille) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null),
             )
         }
-        trace(visibles.map { it.temperatureC to it.roseeBarAbs }, BleuClair.copy(alpha = 0.7f), pointille = false)
-        trace(visibles.map { it.temperatureC to it.bulleBarAbs }, AValider.copy(alpha = 0.7f), pointille = true)
+        trace(visibles.map { it.temperatureC to it.roseeBarAbs }, teinteBp.copy(alpha = 0.7f), pointille = false)
+        trace(visibles.map { it.temperatureC to it.bulleBarAbs }, teinteHp.copy(alpha = 0.7f), pointille = true)
 
         // La traîne d'une session : d'où vient le cycle.
         diagnostic.points.takeLast(60).forEach { pt ->
             val pa = pt.bpBar?.enBarAbsolus()
             val ph = pt.hpBar?.enBarAbsolus()
             if (pa != null && pt.aspirationC != null && pa in pMin..pMax && pt.aspirationC in tMin..tMax) {
-                drawCircle(BleuClair.copy(alpha = 0.25f), 3.dp.toPx(), Offset(x(pt.aspirationC), y(pa)))
+                drawCircle(teinteBp.copy(alpha = 0.25f), 3.dp.toPx(), Offset(x(pt.aspirationC), y(pa)))
             }
             if (ph != null && pt.liquideC != null && ph in pMin..pMax && pt.liquideC in tMin..tMax) {
-                drawCircle(AValider.copy(alpha = 0.25f), 3.dp.toPx(), Offset(x(pt.liquideC), y(ph)))
+                drawCircle(teinteHp.copy(alpha = 0.25f), 3.dp.toPx(), Offset(x(pt.liquideC), y(ph)))
             }
         }
 
-        segment(this, bp, b.evaporationC, asp, BleuClair, ::x, ::y, pMin, pMax, tMin, tMax)
-        segment(this, hp, b.condensationC, liq, AValider, ::x, ::y, pMin, pMax, tMin, tMax)
+        segment(this, bp, b.evaporationC, asp, teinteBp, ::x, ::y, pMin, pMax, tMin, tMax)
+        segment(this, hp, b.condensationC, liq, teinteHp, ::x, ::y, pMin, pMax, tMin, tMax)
         if (bp != null && b.surchauffeK != null && asp != null && asp in tMin..tMax) {
-            drawText(mesureur, "SH ${texteValeur(b.surchauffeK)} K", Offset(x(asp) + 6.dp.toPx(), y(bp.enBarAbsolus()) - 16.dp.toPx()), style.copy(color = BleuClair))
+            drawText(mesureur, "SH ${texteValeur(b.surchauffeK)} K", Offset(x(asp) + 6.dp.toPx(), y(bp.enBarAbsolus()) - 16.dp.toPx()), style.copy(color = teinteBp))
         }
         if (hp != null && b.sousRefroidissementK != null && liq != null && liq in tMin..tMax) {
-            drawText(mesureur, "SC ${texteValeur(b.sousRefroidissementK)} K", Offset(x(liq) - 58.dp.toPx(), y(hp.enBarAbsolus()) + 4.dp.toPx()), style.copy(color = AValider))
+            drawText(mesureur, "SC ${texteValeur(b.sousRefroidissementK)} K", Offset(x(liq) - 58.dp.toPx(), y(hp.enBarAbsolus()) + 4.dp.toPx()), style.copy(color = teinteHp))
         }
     }
 }

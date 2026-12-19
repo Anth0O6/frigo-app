@@ -39,6 +39,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import com.frigopro.app.ui.theme.FormePilule
 import com.frigopro.app.ui.Nombres
 import com.frigopro.app.ui.theme.LocalCibles
 import com.frigopro.app.ui.theme.StyleChiffre
@@ -227,55 +230,63 @@ fun <T> RangeePastilles(
     egales: Boolean = false,
 ) {
     val hauteur = LocalCibles.current.pastille
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { option ->
-            val choisie = option == retenue
-            // `egales` : poids égaux sur la largeur, libellé réduit s'il déborde.
-            var reduction by remember { mutableStateOf(1f) }
-            Surface(
-                modifier = (if (egales) Modifier.weight(1f) else Modifier)
-                    .heightIn(min = hauteur),
-                shape = MaterialTheme.shapes.small,
-                color = if (choisie) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                onClick = { onChoisir(option) },
-            ) {
-                // Centré dans la hauteur de la cible : en mode gants la pastille
-                // grandit, et le libellé ne doit pas rester collé en haut.
-                Box(
-                    modifier = Modifier
-                        .then(if (egales) Modifier.fillMaxWidth() else Modifier)
-                        .padding(horizontal = if (egales) 4.dp else 12.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center,
+    // Un contrôle segmenté : une piste grise, et la pastille retenue en bleu
+    // posée dessus. La piste dit que les choix vont ensemble et qu'un seul
+    // vaut à la fois — ce qu'une rangée de boutons détachés ne disait pas.
+    Surface(
+        modifier = modifier,
+        shape = FormePilule,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            options.forEach { option ->
+                val choisie = option == retenue
+                // `egales` : poids égaux sur la largeur, libellé réduit s'il déborde.
+                var reduction by remember { mutableStateOf(1f) }
+                Surface(
+                    modifier = (if (egales) Modifier.weight(1f) else Modifier)
+                        .heightIn(min = hauteur - 6.dp),
+                    shape = FormePilule,
+                    color = if (choisie) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    onClick = { onChoisir(option) },
                 ) {
-                    val base = if (choisie) {
-                        MaterialTheme.typography.labelMedium
-                    } else {
-                        MaterialTheme.typography.bodyMedium
+                    // Centré dans la hauteur de la cible : en mode gants la pastille
+                    // grandit, et le libellé ne doit pas rester collé en haut.
+                    Box(
+                        modifier = Modifier
+                            .then(if (egales) Modifier.fillMaxWidth() else Modifier)
+                            .padding(horizontal = if (egales) 4.dp else 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val base = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (choisie) FontWeight.SemiBold else FontWeight.Medium,
+                            fontSize = 14.sp,
+                        )
+                        Text(
+                            text = libelle(option),
+                            style = if (egales && reduction < 1f) {
+                                base.copy(fontSize = base.fontSize * reduction)
+                            } else {
+                                base
+                            },
+                            onTextLayout = { r ->
+                                if (egales && r.hasVisualOverflow && reduction > 0.6f) {
+                                    reduction *= 0.92f
+                                }
+                            },
+                            color = if (choisie) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(
-                        text = libelle(option),
-                        style = if (egales && reduction < 1f) {
-                            base.copy(fontSize = base.fontSize * reduction)
-                        } else {
-                            base
-                        },
-                        onTextLayout = { r ->
-                            if (egales && r.hasVisualOverflow && reduction > 0.6f) {
-                                reduction *= 0.92f
-                            }
-                        },
-                        color = if (choisie) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.secondary
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -320,18 +331,22 @@ fun <T> RangeeOnglets(
         options.forEach { option ->
             val choisie = option == retenue
             val encre = if (choisie) {
-                MaterialTheme.colorScheme.onPrimary
+                MaterialTheme.colorScheme.primary
             } else {
-                MaterialTheme.colorScheme.secondary
+                MaterialTheme.colorScheme.onSurfaceVariant
             }
             Surface(
                 modifier = Modifier.weight(1f),
-                shape = MaterialTheme.shapes.small,
+                shape = MaterialTheme.shapes.medium,
                 color = if (choisie) {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                    MaterialTheme.colorScheme.surfaceContainer
                 },
+                border = BorderStroke(
+                    1.dp,
+                    if (choisie) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant,
+                ),
                 onClick = { onChoisir(option) },
             ) {
                 Column(
@@ -380,11 +395,12 @@ fun ChampRecherche(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

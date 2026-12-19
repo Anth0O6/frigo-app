@@ -2,160 +2,139 @@ package com.frigopro.app.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.frigopro.app.R
 
 /**
- * Les trois familles de la maquette, **embarquées** plutôt que téléchargées.
+ * La famille de texte : **Roboto**, celle du système Android.
  *
- * L'application revendique de fonctionner hors ligne ; un fournisseur de
- * polices la ferait démarrer en Roboto au fond d'une chambre froide, là
- * précisément où elle sert. Le poids — moins d'un mégaoctet — est le prix de
- * cette garantie.
+ * La refonte « Professional Minimal » l'a substituée au Barlow embarqué. Elle
+ * ne coûte rien à l'APK et ne dépend d'aucun réseau — c'est la police que le
+ * téléphone porte déjà, si bien que l'application démarre dans sa typographie
+ * au fond d'une chambre froide comme ailleurs, ce qui était la seule raison
+ * d'embarquer l'ancienne.
  */
-
-/** Le texte courant. */
-val Barlow = FontFamily(
-    Font(R.font.barlow_regular, FontWeight.Normal),
-    Font(R.font.barlow_medium, FontWeight.Medium),
-    Font(R.font.barlow_semibold, FontWeight.SemiBold),
-    Font(R.font.barlow_bold, FontWeight.Bold),
-)
-
-/** Les intitulés de section, en capitales espacées. */
-val BarlowCondense = FontFamily(
-    Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
-    Font(R.font.barlow_condensed_bold, FontWeight.Bold),
-)
+val Roboto: FontFamily = FontFamily.Default
 
 /**
- * Tout ce qui se lit comme un chiffre : heures, pressions, températures,
- * masses de fluide, montants, références.
- *
- * Une chasse fixe aligne les colonnes et, surtout, distingue le 0 du O et le 1
- * du l — ce qui n'est pas un détail quand on relève un numéro de série ou
- * qu'on compare 11,2 K à 1,12 K.
+ * Les chiffres en **chasse tabulaire** (`tnum`) : sans police à chasse fixe,
+ * c'est ce qui aligne les colonnes de montants et empêche un chronomètre de
+ * trembler à chaque seconde — tous les chiffres ont la même largeur.
  */
-val PlexMono = FontFamily(
-    Font(R.font.plex_mono_regular, FontWeight.Normal),
-    Font(R.font.plex_mono_medium, FontWeight.Medium),
-    Font(R.font.plex_mono_semibold, FontWeight.SemiBold),
-)
+private const val CHIFFRES_TABULAIRES = "tnum"
 
 /**
- * Typographie Material 3 en Barlow.
+ * Typographie Material 3 en Roboto, hiérarchie de la maquette.
  *
- * Les tailles suivent la maquette et sont franches : un écran consulté à bout
- * de bras, sur un toit, ne supporte pas la demi-mesure. Les corps de texte
- * partent de 15 sp là où Material propose 14.
+ * H1 titre d'écran 24 sp gras, H2 section 20 sp gras, H3 titre de carte 16 sp
+ * demi-gras, corps 14 sp, secondaire 12 sp. Les corps de liste restent à 15 sp
+ * (`bodyMedium`) : un écran consulté à bout de bras, sur un toit, ne supporte
+ * pas la demi-mesure, et la maquette laisse cette latitude.
  */
 val Typography = Typography(
     displaySmall = TextStyle(
-        fontFamily = Barlow,
+        fontFamily = Roboto,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = (-0.4).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = Barlow,
+        fontFamily = Roboto,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.3).sp,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = Barlow,
+        fontFamily = Roboto,
         fontWeight = FontWeight.Bold,
-        fontSize = 21.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.2).sp,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
     ),
     titleLarge = TextStyle(
-        fontFamily = Barlow,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 25.sp,
+        fontFamily = Roboto,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = Barlow,
+        fontFamily = Roboto,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 23.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
     ),
     titleSmall = TextStyle(
-        fontFamily = Barlow,
+        fontFamily = Roboto,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
+        fontSize = 14.sp,
         lineHeight = 20.sp,
     ),
     bodyLarge = TextStyle(
-        fontFamily = Barlow,
+        fontFamily = Roboto,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 23.sp,
+        lineHeight = 22.sp,
     ),
     bodyMedium = TextStyle(
-        fontFamily = Barlow,
+        fontFamily = Roboto,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
     bodySmall = TextStyle(
-        fontFamily = Barlow,
+        fontFamily = Roboto,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
     ),
     labelLarge = TextStyle(
-        fontFamily = Barlow,
-        fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
+        fontFamily = Roboto,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
         lineHeight = 20.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = Barlow,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 17.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = Barlow,
+        fontFamily = Roboto,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
     ),
+    labelSmall = TextStyle(
+        fontFamily = Roboto,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+    ),
 )
 
 /**
- * L'intitulé d'une section : condensé, en capitales, très espacé.
+ * L'intitulé d'une section : demi-gras, en casse ordinaire.
  *
- * Ce style n'a pas d'équivalent dans Material — `labelSmall` s'en approche
- * mais sert déjà aux libellés d'onglets — d'où cette constante à part.
+ * Il était en capitales condensées très espacées ; la maquette titre ses
+ * sections comme une phrase — « Interventions du jour » —, ce qui se lit plus
+ * vite et ne crie pas.
  */
 val StyleSection = TextStyle(
-    fontFamily = BarlowCondense,
-    fontWeight = FontWeight.Bold,
-    fontSize = 12.sp,
-    lineHeight = 16.sp,
-    letterSpacing = 1.7.sp,
+    fontFamily = Roboto,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 14.sp,
+    lineHeight = 20.sp,
 )
 
 /** Un chiffre qu'on lit d'un coup d'œil : durée, pression, montant. */
 val StyleChiffre = TextStyle(
-    fontFamily = PlexMono,
-    fontWeight = FontWeight.SemiBold,
+    fontFamily = Roboto,
+    fontWeight = FontWeight.Bold,
     fontSize = 21.sp,
     lineHeight = 26.sp,
+    fontFeatureSettings = CHIFFRES_TABULAIRES,
 )
 
 /** Un chiffre de second plan : référence, horodatage, détail d'une ligne. */
 val StyleChiffrePetit = TextStyle(
-    fontFamily = PlexMono,
+    fontFamily = Roboto,
     fontWeight = FontWeight.Medium,
     fontSize = 13.sp,
     lineHeight = 18.sp,
+    fontFeatureSettings = CHIFFRES_TABULAIRES,
 )

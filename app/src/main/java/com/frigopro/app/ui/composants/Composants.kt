@@ -26,6 +26,9 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -39,13 +42,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.frigopro.app.ui.theme.AValider
+import com.frigopro.app.ui.theme.FormePilule
 import com.frigopro.app.ui.theme.LocalCibles
 import com.frigopro.app.ui.theme.StyleChiffre
 import com.frigopro.app.ui.theme.StyleChiffrePetit
 import com.frigopro.app.ui.theme.StyleSection
 
 /**
- * Le vocabulaire visuel commun aux douze écrans.
+ * Le vocabulaire visuel commun aux écrans — le système de design de la refonte
+ * « Professional Minimal », avec `theme/` pour les couleurs, la typographie,
+ * les formes et les cibles.
  *
  * La maquette répète partout les mêmes formes : une carte arrondie, un
  * intitulé de section en capitales condensées, une tuile portant un chiffre,
@@ -103,7 +109,13 @@ fun Carte(
         modifier = modifier.fillMaxWidth(),
         shape = forme,
         color = fond,
-        border = if (contour) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+        // Un filet discret autour de chaque carte : en thème clair, une carte
+        // blanche sur un fond presque blanc ne se détacherait pas sans lui.
+        // `contour` le renforce pour ce qui doit se lire comme une case.
+        border = BorderStroke(
+            1.dp,
+            if (contour) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
         // `IntrinsicSize.Min` donne à la Row la hauteur de son contenu, ce qui
         // permet au liseré de la remplir : sans cela il n'aurait aucune
@@ -128,15 +140,15 @@ fun Carte(
     }
 }
 
-/** L'intitulé d'une section : capitales condensées, très espacées. */
+/** L'intitulé d'une section : demi-gras, en casse de phrase, comme la maquette. */
 @Composable
 fun IntituleSection(
     texte: String,
     modifier: Modifier = Modifier,
-    couleur: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    couleur: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Text(
-        text = texte.uppercase(),
+        text = texte,
         style = StyleSection,
         color = couleur,
         modifier = modifier,
@@ -148,7 +160,7 @@ fun IntituleSection(
 fun Section(
     intitule: String,
     modifier: Modifier = Modifier,
-    couleurIntitule: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    couleurIntitule: Color = MaterialTheme.colorScheme.onSurface,
     espacement: Dp = 10.dp,
     contenu: @Composable ColumnScope.() -> Unit,
 ) {
@@ -173,9 +185,9 @@ fun TuileChiffre(
 ) {
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = if (contour) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+        border = if (contour) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(
@@ -206,15 +218,15 @@ fun Puce(
     texte: String,
     modifier: Modifier = Modifier,
     couleur: Color = MaterialTheme.colorScheme.secondary,
-    fond: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    fond: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     chiffre: Boolean = false,
 ) {
-    Surface(modifier = modifier, shape = MaterialTheme.shapes.extraSmall, color = fond) {
+    Surface(modifier = modifier, shape = FormePilule, color = fond) {
         Text(
             text = texte,
             style = if (chiffre) StyleChiffrePetit else MaterialTheme.typography.labelMedium,
             color = couleur,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
             maxLines = 1,
         )
     }
@@ -257,7 +269,7 @@ fun BoutonContour(
         modifier = modifier.height(LocalCibles.current.action),
         shape = MaterialTheme.shapes.medium,
         color = Color.Transparent,
-        border = BorderStroke(1.5.dp, couleur),
+        border = BorderStroke(1.dp, couleur.copy(alpha = 0.55f)),
         onClick = onClick,
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -276,13 +288,14 @@ fun BoutonDiscret(
     Surface(
         modifier = modifier.height(LocalCibles.current.action),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         onClick = onClick,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = texte,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
@@ -296,14 +309,15 @@ fun BoutonCarre(
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    couleur: Color = MaterialTheme.colorScheme.secondary,
-    fond: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    couleur: Color = MaterialTheme.colorScheme.primary,
+    fond: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
     val cote = LocalCibles.current.carre
     Surface(
         modifier = modifier.size(cote),
-        shape = RoundedCornerShape(cote / 3.6f),
+        shape = RoundedCornerShape(cote / 4f),
         color = fond,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         onClick = onClick,
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -332,7 +346,10 @@ fun Encart(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = if (alerte) teinte.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = if (alerte) BorderStroke(1.dp, teinte.copy(alpha = 0.35f)) else null,
+        border = BorderStroke(
+            1.dp,
+            if (alerte) teinte.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
         Row(
             modifier = cliquable.padding(horizontal = 15.dp, vertical = 13.dp),
@@ -376,19 +393,19 @@ fun BarreActions(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(MaterialTheme.colorScheme.outline),
+                    .background(MaterialTheme.colorScheme.outlineVariant),
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = MargeEcran, vertical = 14.dp),
+                    .padding(horizontal = MargeEcran, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 content = contenu,
             )
@@ -436,8 +453,9 @@ fun CaseACocher(cochee: Boolean) {
         color = if (cochee) {
             MaterialTheme.colorScheme.primary
         } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
+            MaterialTheme.colorScheme.surfaceContainer
         },
+        border = if (cochee) null else BorderStroke(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)),
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (cochee) {
@@ -451,3 +469,20 @@ fun CaseACocher(cochee: Boolean) {
         }
     }
 }
+
+/**
+ * Les couleurs d'une barre de titre : le fond de l'écran, le titre en encre
+ * ordinaire et le retour en bleu d'action. Les trois barres restantes —
+ * Réglages, page d'un client, fiche d'une machine — avaient un aplat de bleu
+ * dilué que rien d'autre ne portait ; la refonte les aligne sur les en-têtes des
+ * onglets, qui se posent à même le fond.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun couleursBarreHaut(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
+    containerColor = MaterialTheme.colorScheme.background,
+    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+    titleContentColor = MaterialTheme.colorScheme.onSurface,
+    navigationIconContentColor = MaterialTheme.colorScheme.primary,
+    actionIconContentColor = MaterialTheme.colorScheme.primary,
+)

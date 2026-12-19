@@ -1288,13 +1288,13 @@ private fun PastilleInitiales(nom: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.size(44.dp),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = MaterialTheme.colorScheme.primaryContainer,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = initialesDe(nom),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.secondary,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
     }
