@@ -66,6 +66,15 @@
     -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+    <!--
+        La mise à jour depuis l'application (voir `InstallationApk`) : la dernière
+        Release GitHub se télécharge et s'ouvre dans l'installateur du système.
+        Rien ne s'installe en silence — Android demande une fois d'autoriser
+        FrigoPro à installer des applications, puis de confirmer chaque mise à
+        jour. Sans cette ligne, l'installateur refuserait d'ouvrir l'APK.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Le Bluetooth est un plus : un téléphone sans lui garde tout le reste. -->
     <uses-feature
         android:name="android.hardware.bluetooth_le"
