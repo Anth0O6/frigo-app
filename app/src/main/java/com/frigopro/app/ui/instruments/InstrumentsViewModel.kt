@@ -6,7 +6,18 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.frigopro.app.FrigoProApplication
+import com.frigopro.app.data.ClientRepository
 import com.frigopro.app.data.CourbesSaturation
+import com.frigopro.app.data.ExportMesures
+import com.frigopro.app.data.MesureEnregistree
+import com.frigopro.app.data.MesuresRepository
+import com.frigopro.app.data.Meteo
+import com.frigopro.app.data.PointSerie
+import com.frigopro.app.data.Position
+import com.frigopro.app.data.serieEnTexte
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
 import com.frigopro.app.data.Fluides
 import com.frigopro.app.data.Intervention
 import com.frigopro.app.data.InterventionRepository
@@ -161,6 +172,10 @@ class InstrumentsViewModel(
     private val interventions: InterventionRepository,
     private val suivi: SuiviRepository,
     private val documents: StockageDocuments,
+    private val mesures: MesuresRepository,
+    private val clients: ClientRepository,
+    /** La position du téléphone, lue au seul geste d'enregistrer (voir `Localisation`). */
+    private val positionTelephone: suspend () -> Position?,
 ) : ViewModel() {
 
     val instruments: StateFlow<List<InstrumentConnu>> = connus.liste
@@ -177,6 +192,14 @@ class InstrumentsViewModel(
     val destinations: StateFlow<List<Destination>> = interventions.observerJournee(LocalDate.now())
         .map { liste -> liste.map { Destination(it.id, libelle(it)) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Les mesures gardées, la plus récente d'abord. */
+    val mesuresEnregistrees: StateFlow<List<MesureEnregistree>> = mesures.toutes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Une mesure attend sa position ou sa météo : l'écran le dit, le geste ne se double pas. */
+    private val _meteoEnCours = MutableStateFlow(false)
+    val meteoEnCours: StateFlow<Boolean> = _meteoEnCours.asStateFlow()
 
     private val _mesure = MutableStateFlow(EtatMesure())
     val mesure: StateFlow<EtatMesure> = _mesure.asStateFlow()
@@ -457,6 +480,118 @@ class InstrumentsViewModel(
         }
     }
 
+    /**
+     * Garde la mesure du moment, avec son lieu et la météo extérieure.
+     *
+     * La mesure est **prise au toucher** : les valeurs sont figées avant toute
+     * attente — la position peut demander quelques secondes, et une HP qui
+     * bouge pendant ce temps ne doit pas remplacer celle qu'on a vue. Depuis le
+     * diagnostic, la session qui a précédé part avec ([avecSession]) : c'est elle
+     * qui dit si le régime était établi.
+     *
+     * Choisir une intervention du jour y écrit aussi le relevé, comme avant :
+     * le compte-rendu garde ses quatre chiffres, la mesure garde tout le reste.
+     */
+    fun enregistrerMesure(destination: Destination?, notes: String, avecMeteo: Boolean, avecSession: Boolean) {
+        val m = _mesure.value
+        val d = _diagnostic.value
+        val prisLe = Instant.now()
+        val serie = if (avecSession) d.points.map {
+            PointSerie(it.secondes, it.bpBar, it.hpBar, it.surchauffeK, it.sousRefroidissementK, it.evaporationC, it.condensationC, it.aspirationC, it.liquideC)
+        } else emptyList()
+        val base = MesureEnregistree(
+            prisLe = prisLe,
+            fluide = Fluides.afficher(m.fluide),
+            mode = m.mode.libelle,
+            application = if (avecSession) d.application.libelle else "",
+            detendeur = if (avecSession) d.detendeur.libelle else "",
+            bpBar = m.valeurs[Poste.BP]?.arrondi(),
+            hpBar = m.valeurs[Poste.HP]?.arrondi(),
+            aspirationC = m.valeurs[Poste.ASPIRATION]?.arrondi(),
+            liquideC = m.valeurs[Poste.LIQUIDE]?.arrondi(),
+            repriseC = m.valeurs[Poste.REPRISE]?.arrondi(),
+            soufflageC = m.valeurs[Poste.SOUFFLAGE]?.arrondi(),
+            exterieurC = m.valeurs[Poste.EXTERIEUR]?.arrondi(),
+            evaporationC = m.bilan.evaporationC?.arrondi(),
+            condensationC = m.bilan.condensationC?.arrondi(),
+            surchauffeK = m.bilan.surchauffeK?.arrondi(),
+            sousRefroidissementK = m.bilan.sousRefroidissementK?.arrondi(),
+            saisiesManuelles = m.manuels.sortedBy { it.ordinal }.joinToString(",") { it.name },
+            notes = notes.trim(),
+            serie = serieEnTexte(serie),
+        )
+        _meteoEnCours.value = avecMeteo
+        viewModelScope.launch {
+            try {
+                val intervention = destination?.let { interventions.observer(it.id).first() }
+                val adresse = intervention?.let { i ->
+                    val fiche = i.clientId?.let { id -> clients.clients.first().firstOrNull { it.id == id } }
+                    fiche?.adresseComplete?.takeIf { it.isNotBlank() } ?: i.ville
+                }.orEmpty()
+                val mesure = base.copy(
+                    interventionId = intervention?.id,
+                    interventionLibelle = destination?.libelle.orEmpty(),
+                    equipementId = intervention?.equipementId,
+                    equipementNom = intervention?.equipementNom.orEmpty(),
+                    clientNom = intervention?.client.orEmpty(),
+                )
+                if (intervention != null) {
+                    suivi.enregistrerReleve(
+                        Releve(
+                            interventionId = intervention.id,
+                            equipementId = intervention.equipementId,
+                            bpBar = mesure.bpBar,
+                            hpBar = mesure.hpBar,
+                            surchauffeK = mesure.surchauffeK,
+                            sousRefroidissementK = mesure.sousRefroidissementK,
+                        ),
+                    )
+                }
+                val position = if (avecMeteo) runCatching { positionTelephone() }.getOrNull() else null
+                val r = mesures.enregistrer(mesure, avecMeteo, position, adresse)
+                _message.value = messageMesure(r.mesure, r.raisonSansMeteo, intervention != null)
+            } finally {
+                _meteoEnCours.value = false
+            }
+        }
+    }
+
+    fun reessayerMeteo(id: String) {
+        _meteoEnCours.value = true
+        viewModelScope.launch {
+            try {
+                val r = mesures.reessayerMeteo(id) ?: return@launch
+                _message.value = r.raisonSansMeteo?.message ?: ("Météo ajoutée : " + resumeMeteo(r.mesure))
+            } finally {
+                _meteoEnCours.value = false
+            }
+        }
+    }
+
+    fun supprimerMesure(id: String) {
+        viewModelScope.launch { mesures.supprimer(id) }
+    }
+
+    /** Les mesures en fichier, pour une IA ou un tableur ; `null` s'il n'y a rien. */
+    suspend fun exporterMesures(json: Boolean): Uri? {
+        val liste = mesuresEnregistrees.value.ifEmpty { mesures.toutes.first() }
+        if (liste.isEmpty()) return null
+        return withContext(Dispatchers.IO) {
+            val fichier = documents.fichier(ExportMesures.nomFichier(if (json) "json" else "csv"))
+            fichier.writeText(if (json) ExportMesures.json(liste) else ExportMesures.csv(liste), Charsets.UTF_8)
+            documents.uri(fichier)
+        }
+    }
+
+    private fun messageMesure(m: MesureEnregistree, raison: com.frigopro.app.data.RaisonMeteo?, releve: Boolean): String {
+        val ou = if (releve) " et relevé ajouté à ${m.interventionLibelle}" else ""
+        return when {
+            m.aMeteo -> "Mesure enregistrée$ou · ${resumeMeteo(m)}"
+            raison != null -> "Mesure enregistrée$ou, sans météo. ${raison.message}"
+            else -> "Mesure enregistrée$ou"
+        }
+    }
+
     fun messageLu() {
         _message.value = null
     }
@@ -655,6 +790,13 @@ class InstrumentsViewModel(
         private const val PAS_VIDE_MS = 2_000L
         private val FORMAT_HORODATAGE = DateTimeFormatter.ofPattern("dd/MM HH:mm")
 
+        /** « 8,0 °C · 82 % HR · couvert » : ce qu'on lit d'un coup d'œil. */
+        fun resumeMeteo(m: MesureEnregistree): String = listOfNotNull(
+            m.meteoTemperatureC?.let { Nombres.enTexte(it, 1) + " °C" },
+            m.meteoHumiditePourcent?.let { Nombres.enTexte(it, 0) + " % HR" },
+            Meteo.ciel(m.meteoSymbole).lowercase().takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
+
         private fun libelle(i: Intervention): String =
             listOf(i.heure.toString().take(5), i.client, i.equipementNom).filter { it.isNotBlank() }.joinToString(" · ")
 
@@ -669,6 +811,9 @@ class InstrumentsViewModel(
                     conteneur.interventions,
                     conteneur.suivi,
                     conteneur.documents,
+                    conteneur.mesures,
+                    conteneur.clients,
+                    conteneur.localisation::position,
                 )
             }
         }

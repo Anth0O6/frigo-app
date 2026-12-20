@@ -49,6 +49,59 @@ data class Sauvegarde(
     val pointsGamme: List<PointGammeSauvegarde> = emptyList(),
     val affectationsGamme: List<AffectationGammeSauvegarde> = emptyList(),
     val relevesGamme: List<ReleveGammeSauvegarde> = emptyList(),
+    val mesures: List<MesureSauvegarde> = emptyList(),
+)
+
+/**
+ * Une mesure enregistrée, avec son lieu et sa météo.
+ *
+ * Elle part dans l'archive pour la raison qui y a fait entrer le journal des
+ * visites : **rien ne la retrouve**. Les sondes ont dit ce chiffre à cet
+ * instant-là, et la météo de ce matin-là ne se redemande pas — le service ne
+ * donne pas le passé. Une analyse sur six mois de mesures qu'un changement de
+ * téléphone effacerait n'en serait pas une.
+ */
+@Serializable
+data class MesureSauvegarde(
+    val id: String,
+    val prisLe: Long,
+    val fluide: String,
+    val mode: String,
+    val application: String = "",
+    val detendeur: String = "",
+    val bpBar: Double? = null,
+    val hpBar: Double? = null,
+    val aspirationC: Double? = null,
+    val liquideC: Double? = null,
+    val repriseC: Double? = null,
+    val soufflageC: Double? = null,
+    val exterieurC: Double? = null,
+    val evaporationC: Double? = null,
+    val condensationC: Double? = null,
+    val surchauffeK: Double? = null,
+    val sousRefroidissementK: Double? = null,
+    val saisiesManuelles: String = "",
+    val interventionId: String? = null,
+    val interventionLibelle: String = "",
+    val equipementId: String? = null,
+    val equipementNom: String = "",
+    val clientNom: String = "",
+    val notes: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val lieu: String = "",
+    val origineLieu: String = OrigineLieu.AUCUN.name,
+    val meteoTemperatureC: Double? = null,
+    val meteoHumiditePourcent: Double? = null,
+    val meteoPressionMerHpa: Double? = null,
+    val meteoVentMs: Double? = null,
+    val meteoVentDirectionDeg: Double? = null,
+    val meteoNebulositePourcent: Double? = null,
+    val meteoSymbole: String = "",
+    val meteoValableLe: Long? = null,
+    val meteoSource: String = "",
+    val serie: String = "",
+    val modifieLe: Long = 0L,
 )
 
 /**
@@ -600,12 +653,16 @@ data class PrestationSauvegarde(
  * relevés, mouvements de fluide, pièces posées, photos avant/après — ainsi que
  * les devis et les réglages.
  *
+ * Le format 19 ajoute les **mesures enregistrées** — postes, saturations, lieu
+ * et météo extérieure. Absentes d'un fichier d'avant, il n'y en avait pas ; une
+ * origine de lieu inconnue fait refuser le fichier, comme un statut.
+ *
  * Le format 3 avait ajouté le parc de machines et leurs photos, et fait sortir
  * la sauvegarde du seul fichier texte : c'est désormais une archive (voir
  * [ArchiveSauvegarde]) dont ce JSON n'est qu'une entrée. Un fichier `.json`
  * exporté par une version antérieure reste restaurable tel quel.
  */
-const val FORMAT_COURANT: Int = 18
+const val FORMAT_COURANT: Int = 19
 
 /**
  * `prettyPrint` parce qu'une sauvegarde doit pouvoir se relire à l'œil, et
@@ -1536,3 +1593,91 @@ internal fun LigneFactureSauvegarde.versLigne(): LigneFacture = LigneFacture(
     prixAchat = prixAchat,
     rang = rang,
 )
+
+internal fun MesureEnregistree.versSauvegarde(): MesureSauvegarde = MesureSauvegarde(
+    id = id,
+    prisLe = prisLe.toEpochMilli(),
+    fluide = fluide,
+    mode = mode,
+    application = application,
+    detendeur = detendeur,
+    bpBar = bpBar,
+    hpBar = hpBar,
+    aspirationC = aspirationC,
+    liquideC = liquideC,
+    repriseC = repriseC,
+    soufflageC = soufflageC,
+    exterieurC = exterieurC,
+    evaporationC = evaporationC,
+    condensationC = condensationC,
+    surchauffeK = surchauffeK,
+    sousRefroidissementK = sousRefroidissementK,
+    saisiesManuelles = saisiesManuelles,
+    interventionId = interventionId,
+    interventionLibelle = interventionLibelle,
+    equipementId = equipementId,
+    equipementNom = equipementNom,
+    clientNom = clientNom,
+    notes = notes,
+    latitude = latitude,
+    longitude = longitude,
+    lieu = lieu,
+    origineLieu = origineLieu.name,
+    meteoTemperatureC = meteoTemperatureC,
+    meteoHumiditePourcent = meteoHumiditePourcent,
+    meteoPressionMerHpa = meteoPressionMerHpa,
+    meteoVentMs = meteoVentMs,
+    meteoVentDirectionDeg = meteoVentDirectionDeg,
+    meteoNebulositePourcent = meteoNebulositePourcent,
+    meteoSymbole = meteoSymbole,
+    meteoValableLe = meteoValableLe?.toEpochMilli(),
+    meteoSource = meteoSource,
+    serie = serie,
+    modifieLe = modifieLe.toEpochMilli(),
+)
+
+/** `null` sur une origine de lieu inconnue : le fichier entier est alors refusé. */
+internal fun MesureSauvegarde.versMesure(): MesureEnregistree? {
+    val origine = OrigineLieu.entries.firstOrNull { it.name == origineLieu } ?: return null
+    return MesureEnregistree(
+        id = id,
+        prisLe = Instant.ofEpochMilli(prisLe),
+        fluide = fluide,
+        mode = mode,
+        application = application,
+        detendeur = detendeur,
+        bpBar = bpBar,
+        hpBar = hpBar,
+        aspirationC = aspirationC,
+        liquideC = liquideC,
+        repriseC = repriseC,
+        soufflageC = soufflageC,
+        exterieurC = exterieurC,
+        evaporationC = evaporationC,
+        condensationC = condensationC,
+        surchauffeK = surchauffeK,
+        sousRefroidissementK = sousRefroidissementK,
+        saisiesManuelles = saisiesManuelles,
+        interventionId = interventionId,
+        interventionLibelle = interventionLibelle,
+        equipementId = equipementId,
+        equipementNom = equipementNom,
+        clientNom = clientNom,
+        notes = notes,
+        latitude = latitude,
+        longitude = longitude,
+        lieu = lieu,
+        origineLieu = origine,
+        meteoTemperatureC = meteoTemperatureC,
+        meteoHumiditePourcent = meteoHumiditePourcent,
+        meteoPressionMerHpa = meteoPressionMerHpa,
+        meteoVentMs = meteoVentMs,
+        meteoVentDirectionDeg = meteoVentDirectionDeg,
+        meteoNebulositePourcent = meteoNebulositePourcent,
+        meteoSymbole = meteoSymbole,
+        meteoValableLe = meteoValableLe?.let(Instant::ofEpochMilli),
+        meteoSource = meteoSource,
+        serie = serie,
+        modifieLe = Instant.ofEpochMilli(modifieLe),
+    )
+}

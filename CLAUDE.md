@@ -97,7 +97,12 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │   ├── Benefice.kt            # ce qui reste dans la poche, par période
 │       │   │   ├── Deplacement.kt         # tarif, trajet, et ce qu'il facture
 │       │   │   ├── ServiceItineraire.kt   # le contrat, et la lecture de la réponse
-│       │   │   ├── ItineraireRelais.kt    # la seule classe qui ouvre une connexion
+│       │   │   ├── ItineraireRelais.kt    # la connexion vers le relais d'itinéraire
+│       │   │   ├── MesureEnregistree.kt   # une mesure gardée, son lieu et sa météo
+│       │   │   ├── Meteo.kt               # la lecture de MET Norway et du géocodage
+│       │   │   ├── MeteoEnLigne.kt        # la seule autre classe qui ouvre une connexion
+│       │   │   ├── Localisation.kt        # la seule à connaître LocationManager
+│       │   │   ├── ExportMesures.kt       # CSV pour un tableur, JSON pour une IA
 │       │   │   ├── Parametres.kt          # les réglages, en une seule ligne
 │       │   │   ├── Prestation.kt          # technicien, checklist, catalogue
 │       │   │   ├── Degressif.kt           # un prix par rang d'unité
@@ -230,7 +235,8 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │       ├── Recherche.kt         # accents repliés, mots cherchés séparément
 │       │       ├── composants/          # le vocabulaire visuel commun
 │       │       ├── instruments/         # accueil, recherche, fiche, mesure,
-│       │       │                        # sources, essais, PDF d'un essai
+│       │       │                        # sources, essais, PDF d'un essai,
+│       │       │                        # mesures enregistrées
 │       │       ├── EcranPlantage.kt     # le rapport montré après un plantage
 │       │       ├── EcranEquipement.kt  # photos et historique d'une machine
 │       │       ├── EquipementsViewModel.kt
@@ -972,8 +978,8 @@ Découpage en trois couches, sens de dépendance `ui → data` uniquement :
   corrige depuis sa fiche, qui écrit une quantité absolue.
   `EcranFournisseurs` filtre par famille, par préférence et par **ville**. La
   ville et non le GPS : demander la permission de localisation pour trier une
-  liste de numéros serait disproportionné — l'application n'en a que deux, toutes
-  deux justifiées — et c'est de toute façon la meilleure réponse, puisqu'on
+  liste de numéros serait disproportionné — elle n'est demandée que pour situer
+  une mesure enregistrée, au geste même — et c'est de toute façon la meilleure réponse, puisqu'on
   cherche un fournisseur près du *chantier* et non près d'où l'on tient son
   téléphone. Trois gestes ferment la question : appeler, l'itinéraire, et ouvrir
   le catalogue au navigateur (`Context.ouvrirLien`).
@@ -1488,6 +1494,29 @@ exécutées en émulation) ; le détail octet par octet est dans le document
   la bulle au liquide, et la traîne d'une session montre d'où vient le cycle
   pendant qu'on charge. Ce n'est pas un diagramme enthalpique : il faudrait les
   enthalpies des vingt-trois fluides, et c'est la suite naturelle.
+- **Une mesure s'enregistre avec la météo du lieu** (`MesureEnregistree`,
+  `EcranMesuresEnregistrees`), depuis la mesure en direct ou le diagnostic. Le
+  relevé d'intervention garde quatre chiffres pour le compte-rendu ; la mesure
+  enregistrée est une donnée d'**analyse** — les sept postes, les saturations,
+  le fluide, le mode, la session du diagnostic s'il y en a une, et le temps
+  qu'il faisait dehors, qui explique la moitié d'une HP. Elle s'exporte en CSV
+  (tableur français : `;`, virgule décimale, BOM) ou en JSON qui **dit ses
+  unités** et tait ce qui manque, pour une IA. Quatre décisions :
+  **la ligne d'abord, la météo ensuite** — une mesure sans réseau s'écrit et
+  reçoit sa météo plus tard, jamais l'inverse ; **la météo ne se rattrape que
+  dans l'heure** (`Meteo.ECART_MAXIMUM`), le service ne donnant pas le passé, et
+  prendre 16 h pour une mesure de 9 h serait inventer ; **la position est
+  approximative et lue au seul geste**, avec la permission demandée à ce moment
+  et nulle part ailleurs, l'adresse du client de l'intervention prenant le
+  relais si elle est refusée ; et **ce qui sort est arrondi au kilomètre**. La
+  météo est celle de **MET Norway**, sortie de modèle et non relevé de station —
+  gratuite, sans clé, usage commercial permis sous attribution, là où Open-Meteo
+  réserve sa gratuité au non commercial. Le géocodage d'une adresse est celui de
+  la Géoplateforme de l'IGN. La sonde d'air extérieur et la météo sont gardées
+  côte à côte : la sonde fait foi pour le condenseur, leur écart dit quelque
+  chose (un groupe au soleil, une toiture qui recycle son air chaud). Le bouton
+  de session du diagnostic s'appelle désormais « Suivre le régime », pour ne pas
+  se confondre avec « Enregistrer la mesure ».
 - Les instruments ont leur **onglet**, Mesures (voir la coquille) : ils ont
   commencé dans les Outils de l'Atelier, trop loin pour un geste de chaque mise
   en service. `InstrumentsRoute` tient ses propres vues avec le même parti — un écran en
@@ -1693,6 +1722,12 @@ des réglages, aucune table. Ses défauts ne changent rien à une base en servic
 le coût d'achat suit le régime — assujettie, elle reste au coût HT — et les trois
 cases arrivent décochées.
 
+`MIGRATION_23_24` apporte les mesures enregistrées : une table et trois index,
+rien d'autre. Les liens vers l'intervention et la machine sont nullables et sans
+clé étrangère, comme ceux du journal des visites : une mesure survit à ce qu'elle
+désignait, et en garde les copies. Son DDL est partagé avec le test
+(`SQL_MESURES_V24`), recopié de `24.json`.
+
 `MigrationTest` recrée une base telle que la version précédente l'écrivait —
 empreinte d'identité comprise — puis l'ouvre par `FrigoProDatabase.creer` : la
 migration est ainsi vérifiée dans les conditions réelles, y compris son
@@ -1762,7 +1797,7 @@ l'APK : un test rouge bloque la publication.
 | `EtatFicheClientTest` | Validation de la fiche, identifiant stable d'une création |
 | `ClientsViewModelTest` | Ouverture et enregistrement d'une fiche, saisie incomplète refusée, recherche et parcs dépliés tenus hors de l'écran, « voir tout le parc » oublié à la recherche suivante, la page ouverte par identifiant qui suit un renommage et se referme quand le client est supprimé, le site qui revient à son enseigne, interventions — sous-traitées comprises —, factures dues et devis en cours filtrés sur ce seul client et non sur ses sites, et rien d'observé page fermée |
 | `ReglagesViewModelTest` | Création, renommage propagé, suppression confirmée qui laisse l'intitulé, prix du catalogue renseigné et prix négatif refusé, coût horaire interne enfin saisissable et jamais confondu avec le taux facturé |
-| `SauvegardeRepositoryTest` | Aller-retour export/restauration sans perte, refus d'un fichier douteux, relecture d'un fichier du format 1, statut retiré depuis qui reste lisible, machine d'avant le format 15 relue sans zone, machine d'avant le format 16 relue sans détecteur, une facture et son avoir qui reviennent identiques, une facture d'avant le format 17 relue en facture, une nature inconnue qui fait refuser le fichier, le chiffrage HT ou TTC qui revient entier, relu sans rien changer d'avant le format 18, et refusé sur un coût d'achat inconnu |
+| `SauvegardeRepositoryTest` | Aller-retour export/restauration sans perte, refus d'un fichier douteux, relecture d'un fichier du format 1, statut retiré depuis qui reste lisible, machine d'avant le format 15 relue sans zone, machine d'avant le format 16 relue sans détecteur, une facture et son avoir qui reviennent identiques, une facture d'avant le format 17 relue en facture, une nature inconnue qui fait refuser le fichier, le chiffrage HT ou TTC qui revient entier, relu sans rien changer d'avant le format 18, et refusé sur un coût d'achat inconnu, une mesure et sa météo qui reviennent entières, une origine de lieu inconnue qui fait refuser le fichier |
 | `EquipementRepositoryTest` | Tri français, parcs distincts entre clients, renommage propagé, suppression qui emporte les fichiers et le plan mais garde les visites, duplication qui recopie le matériel — zone et détecteur de fuite compris — et jamais ce qui a été fait, le nom de copie qui prend le rang suivant, les zones dérivées du parc et triées sans les vides, une zone donnée à une sélection et à elle seule — ni au reste du parc ni au voisin —, vidée qui ramène « Sans zone », nettoyée, et un grand parc rangé entier malgré le découpage en paquets |
 | `ReductionPhotoTest` | L'arithmétique de la réduction : une photo ne doit pas finir deux fois trop petite |
 | `ArchiveSauvegardeTest` | Aller-retour dans l'archive, JSON relu seul, ancien fichier texte reconnu |
@@ -1823,12 +1858,16 @@ l'APK : un test rouge bloque la publication.
 | `CalculFrigoTest` | Rosée pour la surchauffe et bulle pour le sous-refroidissement sur un R-448A, rien d'extrapolé, la plage visée |
 | `EssaisTest` | Une baisse due au refroidissement qui n'est pas une fuite, une vraie perte, le temps restant d'un tirage, une remontée humide contre une fuite |
 | `InstrumentsConnusTest` | Un nom qui survit au redémarrage, deux pinces identiques nommées et colorées différemment, un registre illisible |
-| `MigrationTest` | Une base d'une version antérieure se migre sans perdre ses tournées, index reposés, zone arrivée vide sur tout un parc déjà saisi, catalogue d'accessoires posé sans un prix ni une référence ni un fournisseur, rejouable sans effacer un prix déjà saisi, et sans toucher un article saisi à la main, détecteur de fuite arrivé absent sur tout un parc, factures d'avant restées factures et index du lien d'origine posé, chiffrage TTC arrivé sans rien changer |
+| `MeteoTest` | Le pas de temps le plus proche de la mesure et non le premier, rien de rattaché au-delà de l'heure, chaque échec qui garde son sens, la position envoyée arrondie au kilomètre, l'adresse géocodée et le hasard écarté |
+| `MesuresRepositoryTest` | La position du téléphone avant l'adresse, l'adresse du client en repli, la mesure écrite sans réseau et rattrapée ensuite, rien qui sorte sans météo demandée, l'adresse introuvable gardée |
+| `ExportMesuresTest` | Le CSV d'un tableur français, la valeur absente vide et jamais zéro, la remarque qui ne décale pas les colonnes, le JSON qui dit ses unités et l'attribution du service |
+| `MigrationTest` | Une base d'une version antérieure se migre sans perdre ses tournées, index reposés, zone arrivée vide sur tout un parc déjà saisi, catalogue d'accessoires posé sans un prix ni une référence ni un fournisseur, rejouable sans effacer un prix déjà saisi, et sans toucher un article saisi à la main, détecteur de fuite arrivé absent sur tout un parc, factures d'avant restées factures et index du lien d'origine posé, chiffrage TTC arrivé sans rien changer, table des mesures arrivée vide sans rien perdre |
 
 Les dépôts et les ViewModels s'exercent sur des faux DAO — `FauxInterventionDao`,
 `FauxClientDao`, `FauxTypeInterventionDao`, `FauxEquipementDao`, `FauxSuiviDao`,
 `FauxDevisDao`, `FauxParametresDao`, `FauxTechnicienDao`, `FauxPrestationDao`,
-`FauxVerificationFluideDao`, `FauxMaterielDao`, `FauxMaintenanceDao` — qui
+`FauxVerificationFluideDao`, `FauxMaterielDao`, `FauxMaintenanceDao`,
+`FauxMesureEnregistreeDao` — qui
 reproduisent le contrat SQL des vrais (celui du magasin recopie à la main
 l'unicité `(articleId, lieu)` et celui du plan l'unicité `(equipementId, gammeId)`
 que l'index porte en base : les laisser au hasard ferait passer des tests que la
@@ -1894,6 +1933,10 @@ migration, tandis qu'un fichier de sauvegarde doit rester lisible par les
 versions suivantes. `FORMAT_COURANT` se numérote donc à part, les champs
 facultatifs portent une valeur par défaut, et une sauvegarde écrite par une
 version plus récente est refusée plutôt que devinée.
+
+Le format 19 ajoute les **mesures enregistrées**, lieu et météo compris : rien
+ne les retrouve, la météo de ce matin-là ne se redemande pas. Une origine de lieu
+inconnue fait refuser le fichier, comme un statut.
 
 Le format 18 ajoute les choix **HT ou TTC** : le coût d'achat d'un devis
 fournisseur repris, la saisie TTC, le TTC par ligne et les sous-totaux. Absents
@@ -2080,7 +2123,9 @@ ce geste.
 
 ## Le Bluetooth, et ses permissions
 
-Les instruments demandent, avec les notifications, les seules permissions de
+Les instruments demandent, avec les notifications et la position approximative
+d'une mesure enregistrée (`ACCESS_COARSE_LOCATION`, demandée au seul geste
+« Enregistrer la mesure » avec la météo cochée), les seules permissions de
 l'application qui se **demandent** à l'utilisateur : `BLUETOOTH_SCAN` et `BLUETOOTH_CONNECT` depuis
 Android 12, la position avant — le système l'exige alors pour toute recherche
 Bluetooth, et `maxSdkVersion="30"` la limite à ces versions. `neverForLocation`
@@ -2093,7 +2138,11 @@ reste.
 ## Le réseau, et le relais
 
 L'application a longtemps revendiqué de fonctionner entièrement hors ligne, et
-cela reste vrai de tout sauf d'une chose : le **calcul d'itinéraire**. Aucune API
+cela reste vrai de tout sauf de deux choses : le **calcul d'itinéraire**, et la
+**météo d'une mesure enregistrée** (voir « Instruments connectés »), qui part
+directement vers deux services publics sans clé — `api.met.no` pour le temps,
+`data.geopf.fr` pour une adresse — et donc sans relais : il n'y a rien à cacher.
+Un point arrondi au kilomètre, une adresse de client au besoin, aucun nom. Aucune API
 Android ne calcule une route hors ligne. D'où la première permission de
 l'application, `INTERNET`, qui est une permission dite *normale* : elle se
 déclare et ne se demande pas à l'utilisateur.
@@ -2134,8 +2183,9 @@ que les deux ne valent pas la même chose sur un devis.
 
 ### Trois règles
 
-- **Une seule classe ouvre une connexion**, `ItineraireRelais`, et c'est là qu'on
-  vérifie ce qui sort du téléphone : deux adresses, vers un seul hôte. Pas de
+- **Deux classes ouvrent une connexion**, `ItineraireRelais` et `MeteoEnLigne`,
+  et c'est là qu'on vérifie ce qui sort du téléphone : deux adresses vers le
+  relais, un point arrondi et au besoin une adresse vers les services météo. Pas de
   bibliothèque HTTP — un appel, un POST, un JSON.
 - **La saisie à la main reste le chemin de secours**, et non un mode dégradé : un
   technicien au fond d'une chambre froide n'a pas de réseau, et un devis doit se

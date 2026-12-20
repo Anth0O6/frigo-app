@@ -3,11 +3,13 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-        La seule permission réseau de l'application, et elle ne sert qu'au calcul
+        La seule permission réseau de l'application. Elle sert au calcul
         d'itinéraire (voir `ItineraireRelais`) : aucune API Android ne calcule
-        une route hors ligne. L'application ne contacte qu'un seul hôte, le
-        relais du projet, et n'y envoie que deux adresses — aucune clé ne part
-        d'ici, elle vit dans le relais. Tout le reste fonctionne sans réseau, et
+        une route hors ligne ; l'application n'y contacte que le relais du
+        projet, et n'y envoie que deux adresses — aucune clé ne part d'ici, elle
+        vit dans le relais. Elle sert aussi à la météo d'une mesure enregistrée
+        (voir `MeteoEnLigne`) : un point arrondi au kilomètre vers MET Norway,
+        et au besoin l'adresse du client vers la Géoplateforme de l'IGN. Tout le reste fonctionne sans réseau, et
         la saisie à la main des kilomètres reste le chemin de secours — un
         technicien au fond d'une chambre froide n'a pas de signal.
 
@@ -53,6 +55,16 @@
     <uses-permission
         android:name="android.permission.ACCESS_FINE_LOCATION"
         android:maxSdkVersion="30" />
+
+    <!--
+        La position approximative, pour une seule chose : situer une mesure qu'on
+        enregistre et en demander la météo extérieure (voir `Localisation` et
+        `MeteoEnLigne`). Approximative, parce que la maille d'un modèle météo fait
+        un kilomètre. Elle n'est demandée qu'au geste « Enregistrer la mesure »,
+        avec la météo cochée, et lue une fois à ce moment-là — jamais en tâche de
+        fond. Refusée, l'adresse du client de l'intervention prend le relais.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- Le Bluetooth est un plus : un téléphone sans lui garde tout le reste. -->
     <uses-feature

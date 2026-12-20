@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thermostat
@@ -64,6 +65,8 @@ internal fun EcranAccueilInstruments(
     onRetour: (() -> Unit)?,
     onDirect: () -> Unit,
     onDiagnostic: () -> Unit,
+    onEnregistrees: () -> Unit,
+    nombreEnregistrees: Int,
     onPression: () -> Unit,
     onVide: () -> Unit,
     onAjouter: () -> Unit,
@@ -93,6 +96,23 @@ internal fun EcranAccueilInstruments(
                     Text("Diagnostic", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "Le cycle sur le diagramme, les courbes, et les pistes de dépannage — sondes ou valeurs tapées",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Carte(relief = true, onClick = onEnregistrees) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Filled.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (nombreEnregistrees == 0) "Mesures enregistrées" else "Mesures enregistrées · $nombreEnregistrees",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        "Pressions et températures avec la météo extérieure du lieu, à exporter pour une IA ou un tableur",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

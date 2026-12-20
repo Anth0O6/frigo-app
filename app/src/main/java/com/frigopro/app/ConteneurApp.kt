@@ -15,6 +15,9 @@ import com.frigopro.app.data.LecteurTarif
 import com.frigopro.app.data.ScansDevis
 import com.frigopro.app.data.StockageScans
 import com.frigopro.app.data.MaterielRepository
+import com.frigopro.app.data.MesuresRepository
+import com.frigopro.app.data.MeteoEnLigne
+import com.frigopro.app.data.Localisation
 import com.frigopro.app.data.ParametresRepository
 import com.frigopro.app.data.PrestationRepository
 import com.frigopro.app.data.TechnicienRepository
@@ -88,6 +91,16 @@ class ConteneurApp(private val contexte: Context) {
      */
     val itineraires: ServiceItineraire by lazy { ItineraireRelais() }
 
+    /**
+     * Les mesures gardées avec leur lieu et la météo extérieure. Le second
+     * usage du réseau après l'itinéraire, et le seul qui parte vers un service
+     * public plutôt que vers le relais : il n'y a pas de clé à cacher.
+     */
+    val mesures: MesuresRepository by lazy { MesuresRepository(base.mesureEnregistreeDao(), MeteoEnLigne()) }
+
+    /** La position du téléphone, au moment d'enregistrer une mesure et à aucun autre. */
+    val localisation: Localisation by lazy { Localisation(contexte.applicationContext) }
+
     /** Les fluides dont l'utilisateur a contrôlé la courbe de saturation. */
     val verificationsFluide: VerificationFluideRepository by lazy {
         VerificationFluideRepository(base.verificationFluideDao())
@@ -108,6 +121,7 @@ class ConteneurApp(private val contexte: Context) {
             base.factureDao(),
             base.materielDao(),
             base.maintenanceDao(),
+            base.mesureEnregistreeDao(),
         )
     }
 

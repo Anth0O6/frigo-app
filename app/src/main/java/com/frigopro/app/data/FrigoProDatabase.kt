@@ -42,8 +42,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PointGamme::class,
         AffectationGamme::class,
         ReleveGamme::class,
+        MesureEnregistree::class,
     ],
-    version = 23,
+    version = 24,
     exportSchema = true,
 )
 @TypeConverters(Convertisseurs::class)
@@ -74,6 +75,8 @@ abstract class FrigoProDatabase : RoomDatabase() {
     abstract fun materielDao(): MaterielDao
 
     abstract fun maintenanceDao(): MaintenanceDao
+
+    abstract fun mesureEnregistreeDao(): MesureEnregistreeDao
 
     companion object {
 
@@ -128,6 +131,7 @@ abstract class FrigoProDatabase : RoomDatabase() {
                     MIGRATION_20_21,
                     MIGRATION_21_22,
                     MIGRATION_22_23,
+                    MIGRATION_23_24,
                 )
                 .addCallback(CATALOGUES_AU_PREMIER_LANCEMENT)
                 .build()

@@ -96,4 +96,10 @@ object Convertisseurs {
 
     @TypeConverter
     fun versOrigineTrajet(valeur: String?): OrigineTrajet? = valeur?.let(OrigineTrajet::valueOf)
+
+    @TypeConverter
+    fun depuisOrigineLieu(origine: OrigineLieu?): String? = origine?.name
+
+    @TypeConverter
+    fun versOrigineLieu(valeur: String?): OrigineLieu? = valeur?.let(OrigineLieu::valueOf)
 }

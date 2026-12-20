@@ -73,6 +73,7 @@ class SauvegardeRepository(
     private val factureDao: FactureDao,
     private val materielDao: MaterielDao,
     private val maintenanceDao: MaintenanceDao,
+    private val mesureDao: MesureEnregistreeDao,
     private val maintenant: () -> Instant = { Instant.now() },
 ) {
 
@@ -103,6 +104,7 @@ class SauvegardeRepository(
         val pointsGamme = maintenanceDao.tousLesPoints()
         val affectations = maintenanceDao.toutesLesAffectations()
         val relevesGamme = maintenanceDao.tousLesReleves()
+        val mesures = mesureDao.toutes()
         val sauvegarde = Sauvegarde(
             format = FORMAT_COURANT,
             exporteeLe = maintenant().toString(),
@@ -132,6 +134,7 @@ class SauvegardeRepository(
             pointsGamme = pointsGamme.map { it.versSauvegarde() },
             affectationsGamme = affectations.map { it.versSauvegarde() },
             relevesGamme = relevesGamme.map { it.versSauvegarde() },
+            mesures = mesures.map { it.versSauvegarde() },
         )
 
         // Les signatures sont des images comme les autres, rangées au même
@@ -194,6 +197,8 @@ class SauvegardeRepository(
         if (affectations.any { it == null }) return ResultatRestauration.Illisible
         val relevesGamme = sauvegarde.relevesGamme.map { it.versReleveGamme() }
         if (relevesGamme.any { it == null }) return ResultatRestauration.Illisible
+        val mesures = sauvegarde.mesures.map { it.versMesure() }
+        if (mesures.any { it == null }) return ResultatRestauration.Illisible
 
         val reglages = sauvegarde.parametres?.versParametres()
         if (sauvegarde.parametres != null && reglages == null) {
@@ -251,6 +256,9 @@ class SauvegardeRepository(
         maintenanceDao.enregistrerPoints(sauvegarde.pointsGamme.map { it.versPointGamme() })
         maintenanceDao.enregistrerAffectations(affectations.filterNotNull())
         maintenanceDao.enregistrerReleves(relevesGamme.filterNotNull())
+        // Les mesures après les interventions et le parc, qu'elles désignent par
+        // des liens nullables : elles se relisent entières même sans eux.
+        mesureDao.enregistrerToutes(mesures.filterNotNull())
         reglages?.let { parametresDao.enregistrer(it) }
 
         return ResultatRestauration.Reussie(

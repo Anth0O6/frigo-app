@@ -29,7 +29,7 @@ import com.frigopro.app.ui.envoyerDocument
 import kotlinx.coroutines.launch
 
 /** Les écrans des instruments, une seule profondeur à la fois. */
-enum class VueInstruments { ACCUEIL, RECHERCHE, FICHE, DIRECT, SOURCES, PRESSION, VIDE, DIAGNOSTIC }
+enum class VueInstruments { ACCUEIL, RECHERCHE, FICHE, DIRECT, SOURCES, PRESSION, VIDE, DIAGNOSTIC, ENREGISTREES }
 
 /** Les permissions Bluetooth, qui ne sont pas les mêmes avant et après Android 12. */
 private val PERMISSIONS: Array<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -67,10 +67,20 @@ fun InstrumentsRoute(
     val diagnostic by viewModel.diagnostic.collectAsStateWithLifecycle()
     val destinations by viewModel.destinations.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val enregistrees by viewModel.mesuresEnregistrees.collectAsStateWithLifecycle()
+    val meteoEnCours by viewModel.meteoEnCours.collectAsStateWithLifecycle()
 
     var ficheAdresse by rememberSaveable { mutableStateOf<String?>(null) }
     var joindre by remember { mutableStateOf<(() -> String?)?>(null) }
-    var enregistrer by remember { mutableStateOf(false) }
+    /** La boîte d'enregistrement est ouverte ; `true` si elle vient du diagnostic, qui emporte sa session. */
+    var enregistrer by remember { mutableStateOf<Boolean?>(null) }
+    /** Ce qu'on attend d'enregistrer pendant que le système demande la position. */
+    var enAttente by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val demandePosition = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Accordée ou non, la mesure part : refusée, l'adresse du client prend le relais.
+        enAttente?.invoke()
+        enAttente = null
+    }
 
     fun accordees() = PERMISSIONS.all { ContextCompat.checkSelfPermission(contexte, it) == PackageManager.PERMISSION_GRANTED }
     var permis by remember { mutableStateOf(accordees()) }
@@ -113,6 +123,8 @@ fun InstrumentsRoute(
             onRetour = null,
             onDirect = { onVue(VueInstruments.DIRECT) },
             onDiagnostic = { onVue(VueInstruments.DIAGNOSTIC) },
+            onEnregistrees = { onVue(VueInstruments.ENREGISTREES) },
+            nombreEnregistrees = enregistrees.size,
             onPression = { onVue(VueInstruments.PRESSION) },
             onVide = { onVue(VueInstruments.VIDE) },
             onAjouter = { onVue(VueInstruments.RECHERCHE) },
@@ -162,7 +174,7 @@ fun InstrumentsRoute(
             onFluide = viewModel::choisirFluide,
             onMode = viewModel::choisirMode,
             onSources = { onVue(VueInstruments.SOURCES) },
-            onEnregistrer = { enregistrer = true },
+            onEnregistrer = { enregistrer = false },
             onRetour = { onVue(VueInstruments.ACCUEIL) },
         )
 
@@ -176,6 +188,22 @@ fun InstrumentsRoute(
             onDemarrer = viewModel::demarrerSession,
             onArreter = viewModel::arreterSession,
             onJoindre = { joindre = viewModel::resumeDiagnostic },
+            onEnregistrerMesure = { enregistrer = true },
+            onRetour = { onVue(VueInstruments.ACCUEIL) },
+        )
+
+        VueInstruments.ENREGISTREES -> EcranMesuresEnregistrees(
+            mesures = enregistrees,
+            meteoEnCours = meteoEnCours,
+            onReessayer = viewModel::reessayerMeteo,
+            onSupprimer = viewModel::supprimerMesure,
+            onExporter = { json ->
+                portee.launch {
+                    viewModel.exporterMesures(json)?.let {
+                        contexte.envoyerDocument(it, "Mesures FrigoPro", "Mesures de pression et de température, avec la météo extérieure.")
+                    }
+                }
+            },
             onRetour = { onVue(VueInstruments.ACCUEIL) },
         )
 
@@ -231,12 +259,22 @@ fun InstrumentsRoute(
         }
     }
 
-    if (enregistrer) {
-        DialogueDestination(
-            titre = "Enregistrer le relevé dans…",
+    enregistrer?.let { depuisDiagnostic ->
+        DialogueEnregistrerMesure(
             destinations = destinations,
-            onChoisir = { viewModel.enregistrerReleve(it); enregistrer = false },
-            onFermer = { enregistrer = false },
+            onEnregistrer = { destination, notes, meteo ->
+                enregistrer = null
+                val geste = { viewModel.enregistrerMesure(destination, notes, meteo, avecSession = depuisDiagnostic) }
+                val positionPermise = ContextCompat.checkSelfPermission(contexte, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (meteo && !positionPermise) {
+                    enAttente = geste
+                    demandePosition.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                } else {
+                    geste()
+                }
+            },
+            onFermer = { enregistrer = null },
         )
     }
     joindre?.let { resume ->

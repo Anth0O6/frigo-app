@@ -69,7 +69,8 @@ fun SectionSauvegarde(
             texte = "Vos données ne vivent que sur ce téléphone. Une archive emporte tout : " +
                 "les tournées, les clients et leurs machines, les photos et les signatures, " +
                 "les devis, les factures et les avoirs avec leurs numéros, le plan de " +
-                "maintenance et le journal des visites, le magasin, le catalogue et les " +
+                "maintenance et le journal des visites, les mesures enregistrées avec leur météo, " +
+                "le magasin, le catalogue et les " +
                 "réglages. Rangez-la ailleurs que sur l'appareil.",
             icone = Icons.Filled.Save,
         )

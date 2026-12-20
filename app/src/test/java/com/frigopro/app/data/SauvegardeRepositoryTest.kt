@@ -29,6 +29,7 @@ class SauvegardeRepositoryTest {
     private val daoFactures = FauxFactureDao()
     private val daoMateriel = FauxMaterielDao()
     private val daoMaintenance = FauxMaintenanceDao()
+    private val daoMesures = FauxMesureEnregistreeDao()
     private val repository =
         SauvegardeRepository(
             daoInterventions,
@@ -44,7 +45,66 @@ class SauvegardeRepositoryTest {
             daoFactures,
             daoMateriel,
             daoMaintenance,
+            daoMesures,
         )
+
+    /**
+     * Une mesure enregistrée revient entière — postes, lieu, météo et session :
+     * rien ne la retrouve, la météo de ce matin-là ne se redemande pas.
+     */
+    @Test
+    fun `une mesure et sa meteo font l'aller-retour sans perte`() = runTest {
+        daoMesures.enregistrer(MESURE)
+
+        val contenu = repository.exporter().contenu
+        val accueil = FauxMesureEnregistreeDao()
+        val interventions = FauxInterventionDao()
+        SauvegardeRepository(
+            interventions,
+            FauxClientDao(),
+            FauxTypeInterventionDao(interventions),
+            FauxEquipementDao(interventions),
+            FauxSuiviDao(),
+            FauxDevisDao(),
+            FauxParametresDao(),
+            FauxTechnicienDao(interventions),
+            FauxPrestationDao(),
+            FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
+            accueil,
+        ).restaurer(contenu)
+
+        assertEquals(MESURE, accueil.contenu.single())
+    }
+
+    @Test
+    fun `une origine de lieu inconnue fait refuser le fichier`() = runTest {
+        daoMesures.enregistrer(MESURE)
+        val contenu = repository.exporter().contenu.replace("\"TELEPHONE\"", "\"SATELLITE\"")
+        val accueil = FauxMesureEnregistreeDao()
+        val interventions = FauxInterventionDao()
+        val resultat = SauvegardeRepository(
+            interventions,
+            FauxClientDao(),
+            FauxTypeInterventionDao(interventions),
+            FauxEquipementDao(interventions),
+            FauxSuiviDao(),
+            FauxDevisDao(),
+            FauxParametresDao(),
+            FauxTechnicienDao(interventions),
+            FauxPrestationDao(),
+            FauxVerificationFluideDao(),
+            FauxFactureDao(),
+            FauxMaterielDao(),
+            FauxMaintenanceDao(),
+            accueil,
+        ).restaurer(contenu)
+
+        assertEquals(ResultatRestauration.Illisible, resultat)
+        assertTrue("rien n'est écrit d'un fichier refusé", accueil.contenu.isEmpty())
+    }
 
     /**
      * Le plan de maintenance fait l'aller-retour entier, journal compris.
@@ -78,6 +138,7 @@ class SauvegardeRepositoryTest {
             FauxFactureDao(),
             FauxMaterielDao(),
             neuf,
+            FauxMesureEnregistreeDao(),
         )
         accueil.restaurer(contenu)
 
@@ -154,6 +215,7 @@ class SauvegardeRepositoryTest {
             FauxFactureDao(),
             FauxMaterielDao(),
             FauxMaintenanceDao(),
+            FauxMesureEnregistreeDao(),
         ).restaurer(contenu)
 
         assertEquals(CLIENT, autreClients.contenu.single())
@@ -187,6 +249,7 @@ class SauvegardeRepositoryTest {
             FauxFactureDao(),
             FauxMaterielDao(),
             FauxMaintenanceDao(),
+            FauxMesureEnregistreeDao(),
         ).restaurer(contenu)
 
         assertEquals(EQUIPEMENT, autreEquipements.contenu.single())
@@ -234,6 +297,7 @@ class SauvegardeRepositoryTest {
             FauxFactureDao(),
             FauxMaterielDao(),
             FauxMaintenanceDao(),
+            FauxMesureEnregistreeDao(),
         ).restaurer(contenu)
 
         assertEquals(ResultatRestauration.Illisible, resultat)
@@ -436,6 +500,7 @@ class SauvegardeRepositoryTest {
             FauxFactureDao(),
             FauxMaterielDao(),
             FauxMaintenanceDao(),
+            FauxMesureEnregistreeDao(),
         ).restaurer(contenu)
 
         assertEquals(ResultatRestauration.Illisible, resultat)
@@ -488,6 +553,7 @@ class SauvegardeRepositoryTest {
             FauxFactureDao(),
             FauxMaterielDao(),
             FauxMaintenanceDao(),
+            FauxMesureEnregistreeDao(),
         ).restaurer(export.contenu)
 
         assertEquals(2, export.types)
@@ -716,6 +782,7 @@ class SauvegardeRepositoryTest {
             FauxFactureDao(),
             FauxMaterielDao(),
             FauxMaintenanceDao(),
+            FauxMesureEnregistreeDao(),
         )
     }
 
@@ -735,10 +802,46 @@ class SauvegardeRepositoryTest {
             FauxFactureDao(),
             FauxMaterielDao(),
             FauxMaintenanceDao(),
+            FauxMesureEnregistreeDao(),
         )
     }
 
     private companion object {
+
+        val MESURE = MesureEnregistree(
+            id = "mes-1",
+            prisLe = Instant.parse("2026-07-03T13:42:10Z"),
+            fluide = "R32",
+            mode = "Froid",
+            application = "Climatisation",
+            detendeur = "Électronique",
+            bpBar = 9.4,
+            hpBar = 27.1,
+            aspirationC = 14.2,
+            liquideC = 38.0,
+            exterieurC = 34.5,
+            evaporationC = 8.1,
+            condensationC = 44.3,
+            surchauffeK = 6.1,
+            sousRefroidissementK = 6.3,
+            saisiesManuelles = "EXTERIEUR",
+            interventionId = "int-1",
+            interventionLibelle = "14:00 · Boulangerie Péan",
+            clientNom = "Boulangerie Péan",
+            latitude = 45.7578,
+            longitude = 4.832,
+            lieu = "",
+            origineLieu = OrigineLieu.TELEPHONE,
+            meteoTemperatureC = 33.0,
+            meteoHumiditePourcent = 38.0,
+            meteoPressionMerHpa = 1014.2,
+            meteoVentMs = 3.1,
+            meteoSymbole = "clearsky_day",
+            meteoValableLe = Instant.parse("2026-07-03T14:00:00Z"),
+            meteoSource = Meteo.SOURCE,
+            serie = serieEnTexte(listOf(PointSerie(0.0, bp = 9.3), PointSerie(5.0, bp = 9.4))),
+            modifieLe = Instant.ofEpochMilli(42),
+        )
 
         val FACTURE_EMISE = Facture(
             id = "fac-1",
@@ -937,6 +1040,7 @@ class SauvegardeRepositoryTest {
             arrivee,
             FauxMaterielDao(),
             FauxMaintenanceDao(),
+            FauxMesureEnregistreeDao(),
         )
         depot.restaurer(contenu)
 
