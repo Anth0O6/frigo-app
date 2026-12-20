@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Les trois seuls dossiers que le FileProvider expose : `files/photos/`, là où
+    Les quatre seuls dossiers que le FileProvider expose : `files/photos/`, là où
     StockagePhotos range les images, `cache/documents/`, où StockageDocuments
     écrit les PDF à envoyer, et `cache/scans/`, où StockageScans reçoit un devis
-    photographié. Rien d'autre du stockage de l'application n'est
+    photographié, et `cache/miseajour/`, où arrive l'APK d'une mise à jour. Rien d'autre du stockage de l'application n'est
     atteignable par un URI, en particulier pas la base de données.
 -->
 <paths>
@@ -28,4 +28,12 @@
     <cache-path
         name="scans"
         path="scans/" />
+
+    <!--
+        L'APK d'une mise à jour, remise à l'installateur du système puis effacée
+        au lancement suivant : elle ne vaut plus rien une fois posée.
+    -->
+    <cache-path
+        name="miseajour"
+        path="miseajour/" />
 </paths>

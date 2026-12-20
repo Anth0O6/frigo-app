@@ -102,6 +102,9 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │   ├── Meteo.kt               # la lecture de MET Norway et du géocodage
 │       │   │   ├── MeteoEnLigne.kt        # la seule autre classe qui ouvre une connexion
 │       │   │   ├── Localisation.kt        # la seule à connaître LocationManager
+│       │   │   ├── MiseAJour.kt           # la dernière Release GitHub, lue et comparée
+│       │   │   ├── MiseAJourEnLigne.kt    # la troisième classe qui ouvre une connexion
+│       │   │   ├── InstallationApk.kt     # la seule à remettre une APK à l'installateur
 │       │   │   ├── ExportMesures.kt       # CSV pour un tableur, JSON pour une IA
 │       │   │   ├── Parametres.kt          # les réglages, en une seule ligne
 │       │   │   ├── Prestation.kt          # technicien, checklist, catalogue
@@ -247,6 +250,8 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │       ├── ReglagesScreen.kt
 │       │       ├── ReglagesViewModel.kt
 │       │       ├── SectionSauvegarde.kt # l'export et la restauration, dans les Réglages
+│       │       ├── SectionMiseAJour.kt  # chercher, télécharger, installer la nouvelle version
+│       │       ├── MiseAJourViewModel.kt
 │       │       ├── SauvegardeViewModel.kt
 │       │       └── theme/
 │       └── res/                    # chaînes, couleurs, thème XML, icône,
@@ -1861,6 +1866,8 @@ l'APK : un test rouge bloque la publication.
 | `MeteoTest` | Le pas de temps le plus proche de la mesure et non le premier, rien de rattaché au-delà de l'heure, chaque échec qui garde son sens, la position envoyée arrondie au kilomètre, l'adresse géocodée et le hasard écarté |
 | `MesuresRepositoryTest` | La position du téléphone avant l'adresse, l'adresse du client en repli, la mesure écrite sans réseau et rattrapée ensuite, rien qui sorte sans météo demandée, l'adresse introuvable gardée |
 | `ExportMesuresTest` | Le CSV d'un tableur français, la valeur absente vide et jamais zéro, la remarque qui ne décale pas les colonnes, le JSON qui dit ses unités et l'attribution du service |
+| `MiseAJourTest` | La Release plus récente proposée avec son APK, la comparaison numérique et non alphabétique, une réponse sans APK ou au tag inconnu jamais dite « à jour », l'adresse non chiffrée refusée, chaque échec qui garde son sens, le téléchargement tronqué |
+| `MiseAJourViewModelTest` | La version neuve proposée une seule fois par lancement, l'échec du lancement tu et l'échec demandé dit, rien de cherché seul par une build locale, l'APK déjà téléchargée qui ne se retélécharge pas, le téléchargement coupé qui se reprend |
 | `MigrationTest` | Une base d'une version antérieure se migre sans perdre ses tournées, index reposés, zone arrivée vide sur tout un parc déjà saisi, catalogue d'accessoires posé sans un prix ni une référence ni un fournisseur, rejouable sans effacer un prix déjà saisi, et sans toucher un article saisi à la main, détecteur de fuite arrivé absent sur tout un parc, factures d'avant restées factures et index du lien d'origine posé, chiffrage TTC arrivé sans rien changer, table des mesures arrivée vide sans rien perdre |
 
 Les dépôts et les ViewModels s'exercent sur des faux DAO — `FauxInterventionDao`,
@@ -2183,9 +2190,10 @@ que les deux ne valent pas la même chose sur un devis.
 
 ### Trois règles
 
-- **Deux classes ouvrent une connexion**, `ItineraireRelais` et `MeteoEnLigne`,
-  et c'est là qu'on vérifie ce qui sort du téléphone : deux adresses vers le
-  relais, un point arrondi et au besoin une adresse vers les services météo. Pas de
+- **Trois classes ouvrent une connexion**, `ItineraireRelais`, `MeteoEnLigne` et
+  `MiseAJourEnLigne`, et c'est là qu'on vérifie ce qui sort du téléphone : deux
+  adresses vers le relais, un point arrondi et au besoin une adresse vers les
+  services météo, et rien du tout vers GitHub — deux GET sans corps. Pas de
   bibliothèque HTTP — un appel, un POST, un JSON.
 - **La saisie à la main reste le chemin de secours**, et non un mode dégradé : un
   technicien au fond d'une chambre froide n'a pas de réseau, et un devis doit se
@@ -2992,6 +3000,32 @@ précédente. C'est ce qui a demandé d'activer `buildConfig` — AGP 8 ne gén�
 `BuildConfig` sans qu'on le demande.
 
 ## Signature et mises à jour
+
+### Se mettre à jour depuis l'application
+
+L'application s'installe hors du Play Store, et chaque version neuve demandait
+d'aller sur GitHub, de retélécharger l'APK et de l'ouvrir. Elle se met
+désormais à jour **d'elle-même** (`MiseAJour`, `MiseAJourEnLigne`,
+`InstallationApk`, page « Mise à jour » des Réglages). Au lancement, elle lit la
+dernière Release de `main` sur l'API publique de GitHub, sans compte ni jeton ;
+si son numéro de build dépasse `BuildConfig.VERSION_CODE`, une boîte le propose,
+une fois par lancement. L'APK se télécharge dans `cache/miseajour/` (en `.part`
+renommé à la fin, taille vérifiée), puis s'ouvre dans l'installateur du système
+par le `FileProvider`.
+
+Trois décisions. **On compare des numéros de build**, que la CI met à la fois
+dans le tag et dans le `versionCode` : rien à interpréter, et c'est la règle
+d'Android lui-même. **Rien ne s'installe en silence** : Android demande une
+fois d'autoriser FrigoPro à installer des applications
+(`REQUEST_INSTALL_PACKAGES`), puis de confirmer chaque mise à jour ; l'écran
+reprend l'installation seul au retour de ce réglage. **Une build locale ne
+cherche rien d'elle-même** : elle n'est pas signée par la clé de la CI, et
+Android refuserait d'y poser la Release. Un échec au lancement se tait — on n'a
+rien demandé, et on est peut-être au fond d'une chambre froide.
+
+Tout repose sur la signature décrite ci-dessous : c'est elle qui fait qu'une
+Release se pose par-dessus sans rien effacer.
+
 
 Android n'installe une mise à jour que si elle porte **la même signature** que
 l'application déjà présente ; sinon il répond « Application non installée ». Une

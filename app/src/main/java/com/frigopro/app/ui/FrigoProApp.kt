@@ -17,12 +17,14 @@ import androidx.compose.material.icons.filled.RequestQuote
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.frigopro.app.ui.instruments.InstrumentsRoute
 import com.frigopro.app.ui.instruments.VueInstruments
@@ -121,6 +123,7 @@ fun FrigoProApp(modifier: Modifier = Modifier) {
     val devis: DevisViewModel = viewModel(factory = DevisViewModel.Factory)
     val materiel: MaterielViewModel = viewModel(factory = MaterielViewModel.Factory)
     val outils: OutilsViewModel = viewModel(factory = OutilsViewModel.Factory)
+    val miseAJour: MiseAJourViewModel = viewModel(factory = MiseAJourViewModel.Factory)
 
     fun ouvrirReglages(page: PageReglages?) {
         pageReglages = page
@@ -193,6 +196,22 @@ fun FrigoProApp(modifier: Modifier = Modifier) {
     // a son propre rappel, posé par `ReglagesScreen` et donc plus récent. Même
     // raison de placement que le précédent.
     BackHandler(enabled = reglagesOuverts) { reglagesOuverts = false }
+
+    // Une fois par lancement, et en silence si rien n'est publié ou si le réseau
+    // manque : la boîte ne paraît que lorsqu'il y a vraiment quelque chose.
+    LaunchedEffect(Unit) { miseAJour.onLancement() }
+    val versionProposee by miseAJour.proposee.collectAsStateWithLifecycle()
+    versionProposee?.let { version ->
+        DialogueMiseAJourDisponible(
+            version = version,
+            onMettreAJour = {
+                miseAJour.onProposeeVue()
+                miseAJour.onTelecharger()
+                ouvrirReglages(PageReglages.MISE_A_JOUR)
+            },
+            onPlusTard = miseAJour::onProposeeVue,
+        )
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Box(

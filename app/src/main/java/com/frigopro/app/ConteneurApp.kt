@@ -1,6 +1,8 @@
 package com.frigopro.app
 
 import android.content.Context
+import com.frigopro.app.data.InstallationApk
+import com.frigopro.app.data.MiseAJourEnLigne
 import com.frigopro.app.data.ClientRepository
 import com.frigopro.app.data.DevisRepository
 import com.frigopro.app.data.EquipementRepository
@@ -97,6 +99,15 @@ class ConteneurApp(private val contexte: Context) {
      * public plutôt que vers le relais : il n'y a pas de clé à cacher.
      */
     val mesures: MesuresRepository by lazy { MesuresRepository(base.mesureEnregistreeDao(), MeteoEnLigne()) }
+
+    /**
+     * La mise à jour par l'application elle-même : la dernière Release GitHub,
+     * et l'installateur du système. Le troisième usage du réseau, et le seul
+     * qui n'envoie rien.
+     */
+    val miseAJour: MiseAJourEnLigne by lazy { MiseAJourEnLigne() }
+
+    val installationApk: InstallationApk by lazy { InstallationApk(contexte.applicationContext) }
 
     /** La position du téléphone, au moment d'enregistrer une mesure et à aucun autre. */
     val localisation: Localisation by lazy { Localisation(contexte.applicationContext) }

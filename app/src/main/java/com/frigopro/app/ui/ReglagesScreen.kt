@@ -1,5 +1,6 @@
 package com.frigopro.app.ui
 
+import com.frigopro.app.BuildConfig
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,6 +89,7 @@ enum class PageReglages(val titre: String) {
     AFFICHAGE("Affichage"),
     TYPES("Types d'intervention"),
     REGISTRE("Registre des fluides"),
+    MISE_A_JOUR("Mise à jour"),
 }
 
 /**
@@ -219,6 +221,7 @@ fun ReglagesRoute(
         // l'écran l'héberge sans la connaître, exactement comme la barre de la
         // tournée le faisait avant elle.
         sauvegarde = { SectionSauvegarde() },
+        miseAJour = { SectionMiseAJour() },
         modifier = modifier,
     )
 
@@ -318,6 +321,8 @@ fun ReglagesScreen(
      * employait déjà pour le même composant.
      */
     sauvegarde: @Composable () -> Unit = {},
+    /** La page de mise à jour, posée par la route : même motif que la sauvegarde. */
+    miseAJour: @Composable () -> Unit = {},
     /**
      * Refermer les Réglages depuis le sommaire. Le retour système du sommaire
      * est tenu par la coquille, qui sait d'où l'on venait.
@@ -489,6 +494,8 @@ fun ReglagesScreen(
                 PageReglages.SAUVEGARDE -> item { sauvegarde() }
 
                 PageReglages.REGISTRE -> item { SectionRegistre(actions = registre) }
+
+                PageReglages.MISE_A_JOUR -> item { miseAJour() }
             }
         }
     }
@@ -562,6 +569,7 @@ private fun LazyListScope.sommaire(
                 ?: "Jamais sauvegardé depuis ce téléphone"
             ),
         PageReglages.REGISTRE to "Règlement (UE) 517/2014",
+        PageReglages.MISE_A_JOUR to "Version ${BuildConfig.VERSION_NAME}",
     )
 
     items(items = PageReglages.entries, key = { it.name }) { cible ->
