@@ -18,6 +18,8 @@ enum class Role(val libelle: String, val court: String) {
     SOUFFLAGE("Soufflage", "Soufflage"),
     EXTERIEUR("Air extérieur", "Extérieur"),
     AMBIANCE("Ambiance", "Ambiance"),
+    EAU_ALLER("Eau glacée, aller", "Eau aller"),
+    EAU_RETOUR("Eau glacée, retour", "Eau retour"),
     LIBRE("Non attribuée", "Libre"),
 }
 

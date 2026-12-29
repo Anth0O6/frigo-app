@@ -29,7 +29,7 @@ import com.frigopro.app.ui.envoyerDocument
 import kotlinx.coroutines.launch
 
 /** Les écrans des instruments, une seule profondeur à la fois. */
-enum class VueInstruments { ACCUEIL, RECHERCHE, FICHE, DIRECT, SOURCES, PRESSION, VIDE, DIAGNOSTIC, ENREGISTREES }
+enum class VueInstruments { ACCUEIL, RECHERCHE, FICHE, DIRECT, SOURCES, PRESSION, VIDE, DIAGNOSTIC, EAU_GLACEE, ENREGISTREES }
 
 /** Les permissions Bluetooth, qui ne sont pas les mêmes avant et après Android 12. */
 private val PERMISSIONS: Array<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -65,6 +65,7 @@ fun InstrumentsRoute(
     val pression by viewModel.pression.collectAsStateWithLifecycle()
     val vide by viewModel.vide.collectAsStateWithLifecycle()
     val diagnostic by viewModel.diagnostic.collectAsStateWithLifecycle()
+    val eau by viewModel.eau.collectAsStateWithLifecycle()
     val destinations by viewModel.destinations.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val enregistrees by viewModel.mesuresEnregistrees.collectAsStateWithLifecycle()
@@ -123,6 +124,7 @@ fun InstrumentsRoute(
             onRetour = null,
             onDirect = { onVue(VueInstruments.DIRECT) },
             onDiagnostic = { onVue(VueInstruments.DIAGNOSTIC) },
+            onEauGlacee = { onVue(VueInstruments.EAU_GLACEE) },
             onEnregistrees = { onVue(VueInstruments.ENREGISTREES) },
             nombreEnregistrees = enregistrees.size,
             onPression = { onVue(VueInstruments.PRESSION) },
@@ -190,6 +192,27 @@ fun InstrumentsRoute(
             onJoindre = { joindre = viewModel::resumeDiagnostic },
             onEnregistrerMesure = { enregistrer = true },
             onRetour = { onVue(VueInstruments.ACCUEIL) },
+        )
+
+        VueInstruments.EAU_GLACEE -> EcranEauGlacee(
+            etat = eau,
+            mesure = mesure,
+            detendeur = diagnostic.detendeur,
+            actions = ActionsEauGlacee(
+                onCote = viewModel::choisirCoteEau,
+                onSymptome = viewModel::choisirSymptomeEau,
+                onChauffage = viewModel::choisirChauffageEau,
+                onCaloporteur = viewModel::choisirCaloporteur,
+                onTypeVanne = viewModel::choisirTypeVanne,
+                onSaisirEau = viewModel::saisirEau,
+                onSaisirPoste = viewModel::saisir,
+                onObserver = viewModel::observerEau,
+                onFluide = viewModel::choisirFluide,
+                onDetendeur = viewModel::choisirDetendeur,
+                onEffacer = viewModel::effacerReleveEau,
+                onJoindre = { joindre = viewModel::resumeEau },
+                onRetour = { onVue(VueInstruments.ACCUEIL) },
+            ),
         )
 
         VueInstruments.ENREGISTREES -> EcranMesuresEnregistrees(
