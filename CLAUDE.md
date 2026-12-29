@@ -1526,6 +1526,10 @@ exécutées en émulation) ; le détail octet par octet est dans le document
   commencé dans les Outils de l'Atelier, trop loin pour un geste de chaque mise
   en service. `InstrumentsRoute` tient ses propres vues avec le même parti — un écran en
   remplace un autre, un `BackHandler` remonte d'un cran.
+- **L'écran ne se met pas en veille dans l'onglet** (`GarderEcranAllume`), sur
+  toutes ses vues et là seulement : on lit ses mesures les mains prises. Le
+  drapeau est celui de la vue, sans permission ; verrouiller à la main marche
+  toujours, et quitter l'onglet rend la veille.
 
 ### Deux choix faits pour une synchronisation future
 
@@ -1861,6 +1865,7 @@ l'APK : un test rouge bloque la publication.
 | `CourbesReferencesTest` | Les courbes recoupées avec des tables de fabricants (Honeywell, Hudson) indépendantes de CoolProp, à 0,4 K près, sur des mélanges à glissement |
 | `DiagnosticTest` | Le manque de fluide complet en piste forte, le sous-refroidissement qui sépare un filtre colmaté d'un manque, l'approche évaporateur qui sépare un évaporateur encrassé d'un détendeur ouvert, le compresseur vu aux deux approches, rien proposé quand tout est dans les cibles ni quand rien n'est mesuré, l'indicateur absent réclamé et jamais compté, le pompage qui ne sort que des courbes, la plage qui dépend du détendeur ; la stabilité jugée sur trois minutes, la HP qui monte, l'oscillation distinguée de la dérive |
 | `CalculFrigoTest` | Rosée pour la surchauffe et bulle pour le sous-refroidissement sur un R-448A, rien d'extrapolé, la plage visée |
+| `GarderEcranAllumeTest` | La veille bloquée tant que l'onglet est affiché, rendue dès qu'on le quitte |
 | `EssaisTest` | Une baisse due au refroidissement qui n'est pas une fuite, une vraie perte, le temps restant d'un tirage, une remontée humide contre une fuite |
 | `InstrumentsConnusTest` | Un nom qui survit au redémarrage, deux pinces identiques nommées et colorées différemment, un registre illisible |
 | `MeteoTest` | Le pas de temps le plus proche de la mesure et non le premier, rien de rattaché au-delà de l'heure, chaque échec qui garde son sens, la position envoyée arrondie au kilomètre, l'adresse géocodée et le hasard écarté |
