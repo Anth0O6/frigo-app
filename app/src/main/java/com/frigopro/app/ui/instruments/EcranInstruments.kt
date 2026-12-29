@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,6 +71,7 @@ internal fun EcranAccueilInstruments(
     onRetour: (() -> Unit)?,
     onDirect: () -> Unit,
     onDiagnostic: () -> Unit,
+    onEauGlacee: () -> Unit,
     onEnregistrees: () -> Unit,
     nombreEnregistrees: Int,
     onPression: () -> Unit,
@@ -112,6 +114,20 @@ internal fun EcranAccueilInstruments(
                     Text("Diagnostic", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "Le cycle sur le diagramme, les courbes, et les pistes de dépannage — sondes ou valeurs tapées",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Carte(relief = true, onClick = onEauGlacee) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Filled.WaterDrop, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Clim à eau glacée", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Ventilo-convecteurs, électrovannes, groupe et pompe : le dépannage côté eau",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

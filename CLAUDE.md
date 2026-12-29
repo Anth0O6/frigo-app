@@ -157,6 +157,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │       ├── Postes.kt          # qui mesure quoi : BP, HP, aspiration…
 │       │   │       ├── CalculFrigo.kt     # saturations, surchauffe, sous-refroidissement
 │       │   │       ├── Diagnostic.kt      # sept indicateurs, signatures des causes, stabilité
+│       │   │       ├── EauGlacee.kt       # clim à eau : unité, vanne, groupe, pompe
 │       │   │       ├── Essais.kt          # test de pression, tirage au vide
 │       │   │       ├── InstrumentsConnus.kt  # le registre, nommé par le technicien
 │       │   │       ├── ServiceMesures.kt  # la mesure qui continue application quittée
@@ -1525,6 +1526,23 @@ exécutées en émulation) ; le détail octet par octet est dans le document
   la bulle au liquide, et la traîne d'une session montre d'où vient le cycle
   pendant qu'on charge. Ce n'est pas un diagramme enthalpique : il faudrait les
   enthalpies des vingt-trois fluides, et c'est la suite naturelle.
+- **La clim à eau glacée a son propre mode** (`EauGlacee.kt`, `EcranEauGlacee`), à
+  côté du Diagnostic et non dedans : un ventilo-convecteur n'a ni fluide ni
+  compresseur, et les sept indicateurs du froid n'ont rien à en dire. Deux côtés,
+  l'**unité intérieure** et le **groupe**, et un symptôme qui trie les causes.
+  Le parti est celui du Diagnostic — des pistes, jamais un verdict —, à deux
+  différences près. **Les observations comptent comme les mesures** (« la vanne
+  reçoit sa tension ? »), parce que cette machine se dépanne au multimètre et à
+  la main ; « pas vérifié » n'est jamais « non ». Et **une observation contraire
+  écarte la cause** au lieu d'en baisser le score, là où une mesure ne fait que
+  pencher. Chaque cause a des `cles`, dont une au moins est exigée : « l'eau arrive
+  à 7 °C » soutient une vanne en défaut et ne la désigne pas.
+  Les plages sont celles d'un régime 7/12 °C, ordres de grandeur et non valeurs
+  constructeur. Le groupe n'est jugé qu'**en froid** ; ses pressions passent par
+  `EtatMesure`, donc par les mêmes courbes. **Une évaporation négative sans
+  glycol alerte avant toute piste** : l'échangeur gèle et éclate. Les rôles
+  « Eau aller » et « Eau retour » d'une sonde remplissent les deux températures
+  sans devenir des `Poste`, qui sont ceux du circuit frigorifique.
 - **Une mesure s'enregistre avec la météo du lieu** (`MesureEnregistree`,
   `EcranMesuresEnregistrees`), depuis la mesure en direct ou le diagnostic. Le
   relevé d'intervention garde quatre chiffres pour le compte-rendu ; la mesure
@@ -1552,6 +1570,10 @@ exécutées en émulation) ; le détail octet par octet est dans le document
   commencé dans les Outils de l'Atelier, trop loin pour un geste de chaque mise
   en service. `InstrumentsRoute` tient ses propres vues avec le même parti — un écran en
   remplace un autre, un `BackHandler` remonte d'un cran.
+- **L'écran ne se met pas en veille dans l'onglet** (`GarderEcranAllume`), sur
+  toutes ses vues et là seulement : on lit ses mesures les mains prises. Le
+  drapeau est celui de la vue, sans permission ; verrouiller à la main marche
+  toujours, et quitter l'onglet rend la veille.
 
 ### Deux choix faits pour une synchronisation future
 
@@ -1886,7 +1908,9 @@ l'APK : un test rouge bloque la publication.
 | `AffectationTest` | Un manifold seul remplit ses postes, un rôle l'emporte, deux manos font BP et HP, un instrument muet ne remplit rien |
 | `CourbesReferencesTest` | Les courbes recoupées avec des tables de fabricants (Honeywell, Hudson) indépendantes de CoolProp, à 0,4 K près, sur des mélanges à glissement |
 | `DiagnosticTest` | Le manque de fluide complet en piste forte, le sous-refroidissement qui sépare un filtre colmaté d'un manque, l'approche évaporateur qui sépare un évaporateur encrassé d'un détendeur ouvert, le compresseur vu aux deux approches, rien proposé quand tout est dans les cibles ni quand rien n'est mesuré, l'indicateur absent réclamé et jamais compté, le pompage qui ne sort que des courbes, la plage qui dépend du détendeur ; la stabilité jugée sur trois minutes, la HP qui monte, l'oscillation distinguée de la dérive |
+| `EauGlaceeTest` | La vanne sans ordre, le moteur de vanne et le corps grippé séparés par trois observations, le débit d'une unité et celui du groupe, l'eau tiède qui désigne la production — dans le bon sens en chauffage —, le sous-refroidissement qui sépare un manque de fluide d'un évaporateur emboué, l'alerte de gel sans glycol seulement, les sondes inversées dites au lieu de donner un écart, le débit jugé contre la plaque, et rien proposé sans relevé |
 | `CalculFrigoTest` | Rosée pour la surchauffe et bulle pour le sous-refroidissement sur un R-448A, rien d'extrapolé, la plage visée |
+| `GarderEcranAllumeTest` | La veille bloquée tant que l'onglet est affiché, rendue dès qu'on le quitte |
 | `EssaisTest` | Une baisse due au refroidissement qui n'est pas une fuite, une vraie perte, le temps restant d'un tirage, une remontée humide contre une fuite |
 | `InstrumentsConnusTest` | Un nom qui survit au redémarrage, deux pinces identiques nommées et colorées différemment, un registre illisible |
 | `MeteoTest` | Le pas de temps le plus proche de la mesure et non le premier, rien de rattaché au-delà de l'heure, chaque échec qui garde son sens, la position envoyée arrondie au kilomètre, l'adresse géocodée et le hasard écarté |

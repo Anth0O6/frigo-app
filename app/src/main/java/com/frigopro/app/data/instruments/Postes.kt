@@ -83,6 +83,19 @@ object Affectation {
             grandeursPour(poste).filter { lectures[i.adresse]?.valeur(it) != null }.map { Source(i.adresse, it) }
         }
 
+    /**
+     * La température d'une sonde posée sur un tuyau d'eau.
+     *
+     * L'eau n'est pas un [Poste] : les postes sont ceux du circuit frigorifique, et
+     * la mesure en direct les affiche tous. Y ajouter l'aller et le retour aurait
+     * laissé deux cases vides sous les yeux de qui règle un split. Le rôle suffit,
+     * et il n'y a rien à deviner sans lui.
+     */
+    fun temperatureParRole(role: Role, instruments: List<InstrumentConnu>, lectures: Map<String, Lecture>): Double? =
+        instruments.filter { it.role == role }.firstNotNullOfOrNull { i ->
+            TEMPERATURES.firstNotNullOfOrNull { lectures[i.adresse]?.valeur(it) }
+        }
+
     fun valeur(source: Source?, lectures: Map<String, Lecture>): Double? =
         source?.let { lectures[it.adresse]?.valeur(it.grandeur) }
 }

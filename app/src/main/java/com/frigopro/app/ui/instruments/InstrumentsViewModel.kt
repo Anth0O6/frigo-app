@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.frigopro.app.FrigoProApplication
+import com.frigopro.app.data.Caloporteur
 import com.frigopro.app.data.ClientRepository
 import com.frigopro.app.data.CourbesSaturation
 import com.frigopro.app.data.EnregistrementContinu
@@ -30,15 +31,22 @@ import com.frigopro.app.data.VerificationFluideRepository
 import com.frigopro.app.data.instruments.Affectation
 import com.frigopro.app.data.instruments.AirsEchangeurs
 import com.frigopro.app.data.instruments.Analyse
+import com.frigopro.app.data.instruments.AnalyseEau
 import com.frigopro.app.data.instruments.AnalyseStabilite
 import com.frigopro.app.data.instruments.Application
 import com.frigopro.app.data.instruments.Cibles
+import com.frigopro.app.data.instruments.CoteEau
 import com.frigopro.app.data.instruments.Detendeur
 import com.frigopro.app.data.instruments.EtatStabilite
 import com.frigopro.app.data.instruments.MoteurDiagnostic
+import com.frigopro.app.data.instruments.MoteurEauGlacee
+import com.frigopro.app.data.instruments.ObservationEau
 import com.frigopro.app.data.instruments.PointSession
+import com.frigopro.app.data.instruments.ReleveEau
 import com.frigopro.app.data.instruments.Stabilite
+import com.frigopro.app.data.instruments.SymptomeEau
 import com.frigopro.app.data.instruments.Tendances
+import com.frigopro.app.data.instruments.TypeVanne
 import com.frigopro.app.data.instruments.BilanFrigo
 import com.frigopro.app.data.instruments.CalculFrigo
 import com.frigopro.app.data.instruments.Decouverte
@@ -131,6 +139,37 @@ data class EtatDiagnostic(
     val dureeS: Double get() = points.lastOrNull()?.secondes?.minus(points.first().secondes) ?: 0.0
 }
 
+/** Ce qui se tape sur la boucle d'eau et n'est pas un poste du circuit frigorifique. */
+enum class ValeurEau(val libelle: String, val unite: String, val decimales: Int = 1) {
+    ALLER("Eau, aller", "°C"),
+    RETOUR("Eau, retour", "°C"),
+    PRESSION("Pression du circuit", "bar"),
+    DEBIT("Débit d'eau", "m³/h", 2),
+    PUISSANCE("Puissance (plaque)", "kW"),
+}
+
+/**
+ * Le mode eau glacée : de quel côté on est, ce qu'on constate, ce qu'on mesure.
+ *
+ * Les pressions, l'air et le fluide ne sont pas ici : ils viennent de
+ * [EtatMesure], comme pour le Diagnostic. Une BP tapée dans l'un se retrouve donc
+ * dans l'autre, et le groupe se juge sur les mêmes courbes.
+ */
+data class EtatEauGlacee(
+    val symptome: SymptomeEau = SymptomeEau.PUISSANCE,
+    val chauffage: Boolean = false,
+    val caloporteur: Caloporteur = Caloporteur.EAU,
+    val typeVanne: TypeVanne = TypeVanne.ELECTROTHERMIQUE,
+    val saisies: Map<ValeurEau, Double> = emptyMap(),
+    /** Ce que lisent les sondes nommées « Eau aller » et « Eau retour » : elles font foi. */
+    val sondes: Map<ValeurEau, Double> = emptyMap(),
+    val observations: Map<ObservationEau, Boolean> = emptyMap(),
+    val analyse: AnalyseEau = AnalyseEau(),
+) {
+    val cote: CoteEau get() = symptome.cote
+    val valeurs: Map<ValeurEau, Double> get() = saisies + sondes
+}
+
 enum class PhaseVide { ATTENTE, TIRAGE, REMONTEE, TERMINE }
 
 data class EtatEssaiPression(
@@ -220,6 +259,9 @@ class InstrumentsViewModel(
     private val _diagnostic = MutableStateFlow(EtatDiagnostic())
     val diagnostic: StateFlow<EtatDiagnostic> = _diagnostic.asStateFlow()
 
+    private val _eau = MutableStateFlow(EtatEauGlacee())
+    val eau: StateFlow<EtatEauGlacee> = _eau.asStateFlow()
+
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
@@ -303,6 +345,15 @@ class InstrumentsViewModel(
             )
         }
         rafraichirDiagnostic()
+        _eau.update { e ->
+            e.copy(
+                sondes = buildMap {
+                    Affectation.temperatureParRole(Role.EAU_ALLER, liste, lectures)?.let { put(ValeurEau.ALLER, it) }
+                    Affectation.temperatureParRole(Role.EAU_RETOUR, liste, lectures)?.let { put(ValeurEau.RETOUR, it) }
+                },
+            )
+        }
+        rafraichirEau()
     }
 
     /** Seulement si une sonde parle : recopier des valeurs tapées ferait une courbe plate et fausse. */
@@ -418,6 +469,7 @@ class InstrumentsViewModel(
     fun choisirDetendeur(detendeur: Detendeur) {
         _diagnostic.update { it.copy(detendeur = detendeur) }
         rafraichirDiagnostic()
+        rafraichirEau()
     }
 
     /**
@@ -496,6 +548,105 @@ class InstrumentsViewModel(
             else -> "aucune piste"
         }
         return "Diagnostic $quand — ${Fluides.afficher(_mesure.value.fluide)}, ${d.application.libelle}, détendeur ${d.detendeur.libelle.lowercase()}, $regime : $constats. Pistes : $pistes."
+    }
+
+    // — Eau glacée ————————————————————————————————————————————————————————
+
+    private fun modifierEau(f: (EtatEauGlacee) -> EtatEauGlacee) {
+        _eau.update(f)
+        rafraichirEau()
+    }
+
+    /** Changer de côté repart du premier symptôme de l'autre : les deux listes n'ont rien en commun. */
+    fun choisirCoteEau(cote: CoteEau) = modifierEau {
+        if (it.cote == cote) {
+            it
+        } else {
+            // L'écart d'eau d'une unité n'est pas celui du groupe : garder ses
+            // températures ferait juger l'un sur les mesures de l'autre.
+            it.copy(symptome = SymptomeEau.de(cote).first(), saisies = it.saisies - ValeurEau.ALLER - ValeurEau.RETOUR)
+        }
+    }
+
+    fun choisirSymptomeEau(symptome: SymptomeEau) = modifierEau { it.copy(symptome = symptome) }
+
+    fun choisirChauffageEau(chauffage: Boolean) = modifierEau { it.copy(chauffage = chauffage) }
+
+    fun choisirCaloporteur(caloporteur: Caloporteur) = modifierEau { it.copy(caloporteur = caloporteur) }
+
+    fun choisirTypeVanne(type: TypeVanne) = modifierEau { it.copy(typeVanne = type) }
+
+    fun saisirEau(valeur: ValeurEau, v: Double?) = modifierEau {
+        it.copy(saisies = if (v == null) it.saisies - valeur else it.saisies + (valeur to v))
+    }
+
+    /** `null` : pas vérifié, ce qui n'est ni oui ni non. */
+    fun observerEau(observation: ObservationEau, reponse: Boolean?) = modifierEau {
+        it.copy(observations = if (reponse == null) it.observations - observation else it.observations + (observation to reponse))
+    }
+
+    /**
+     * L'unité suivante du couloir, ou le groupe suivant : mêmes réglages, relevé vierge.
+     *
+     * Côté groupe, les pressions tapées partent aussi : gardées, elles feraient
+     * juger la machine suivante sur le circuit de la précédente.
+     */
+    fun effacerReleveEau() {
+        val groupe = _eau.value.cote == CoteEau.GROUPE
+        _eau.update { it.copy(saisies = emptyMap(), observations = emptyMap()) }
+        _mesure.update { it.copy(saisies = if (groupe) emptyMap() else it.saisies - Poste.REPRISE - Poste.SOUFFLAGE) }
+        relancerCalcul()
+    }
+
+    private fun rafraichirEau() {
+        val m = _mesure.value
+        val detendeur = _diagnostic.value.detendeur
+        // L'air de la mesure en direct est rangé par sens de marche ; ici on veut
+        // les deux sondes telles quelles, le moteur sait dans quel sens les lire.
+        _eau.update { e ->
+            val v = e.valeurs
+            e.copy(
+                analyse = MoteurEauGlacee.analyser(
+                    ReleveEau(
+                        symptome = e.symptome,
+                        chauffage = e.chauffage,
+                        caloporteur = e.caloporteur,
+                        detendeur = detendeur,
+                        allerC = v[ValeurEau.ALLER],
+                        retourC = v[ValeurEau.RETOUR],
+                        repriseC = m.valeurs[Poste.REPRISE],
+                        soufflageC = m.valeurs[Poste.SOUFFLAGE],
+                        exterieurC = m.valeurs[Poste.EXTERIEUR],
+                        pressionEauBar = v[ValeurEau.PRESSION],
+                        debitM3h = v[ValeurEau.DEBIT],
+                        puissancePlaqueKw = v[ValeurEau.PUISSANCE],
+                        bilan = m.bilan,
+                        observations = e.observations,
+                    ),
+                ),
+            )
+        }
+    }
+
+    /** Le dépannage eau glacée en clair, pour les notes d'une intervention. */
+    fun resumeEau(): String? {
+        val e = _eau.value
+        val a = e.analyse
+        val vues = ObservationEau.pour(e.symptome).filter { it in e.observations }
+        if (a.constats.isEmpty() && vues.isEmpty()) return null
+        val quand = LocalDateTime.now().format(FORMAT_HORODATAGE)
+        val ou = if (e.cote == CoteEau.GROUPE) "groupe" else "unité intérieure, " + if (e.chauffage) "chauffage" else "froid"
+        val mesures = a.constats.joinToString(", ") {
+            "${it.indicateur.court} ${Nombres.enTexte(it.valeur, if (it.indicateur.unite == "%") 0 else 1)} ${it.indicateur.unite}"
+        }
+        val controles = vues.joinToString(" ; ") { "${it.question.removeSuffix("?").trim()} : ${if (e.observations.getValue(it)) "oui" else "non"}" }
+        val pistes = a.pistes.joinToString(" ; ") { "${it.cause.intitule} (${it.confiance.libelle.lowercase()})" }.ifEmpty { "aucune" }
+        return listOfNotNull(
+            "Eau glacée $quand — $ou, « ${e.symptome.libelle} ».",
+            mesures.takeIf { it.isNotEmpty() }?.let { "Mesures : $it." },
+            controles.takeIf { it.isNotEmpty() }?.let { "Contrôles : $it." },
+            "Pistes : $pistes.",
+        ).joinToString(" ")
     }
 
     fun nomDe(adresse: String): String = connus.trouver(adresse)?.nom ?: adresse
