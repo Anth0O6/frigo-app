@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -36,6 +37,25 @@ private val PERMISSIONS: Array<String> = if (Build.VERSION.SDK_INT >= Build.VERS
     arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
 } else {
     arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+}
+
+/**
+ * Empêche la mise en veille tant que ce composable est affiché.
+ *
+ * On lit ses mesures les deux mains sur les vannes : un écran qui s'éteint
+ * oblige à se déganter pour le rallumer. Le drapeau est porté par la **vue** et
+ * non par un verrou d'alimentation : aucune permission, le bouton de
+ * verrouillage garde la main, et Android l'ignore dès que l'application n'est
+ * plus à l'écran. Il est rendu en quittant l'onglet, faute de quoi toute
+ * l'application viderait la batterie.
+ */
+@Composable
+internal fun GarderEcranAllume() {
+    val vue = LocalView.current
+    DisposableEffect(vue) {
+        vue.keepScreenOn = true
+        onDispose { vue.keepScreenOn = false }
+    }
 }
 
 /**
@@ -93,6 +113,7 @@ fun InstrumentsRoute(
         if (!permis) demande.launch(PERMISSIONS) else viewModel.connecterTous()
     }
     DisposableEffect(Unit) { onDispose { viewModel.deconnecterTous() } }
+    GarderEcranAllume()
 
     LaunchedEffect(message) {
         message?.let {
