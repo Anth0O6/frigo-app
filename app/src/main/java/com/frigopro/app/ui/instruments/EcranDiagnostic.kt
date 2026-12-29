@@ -262,7 +262,7 @@ private fun aideManquants(manquants: List<Indicateur>): String {
 }
 
 @Composable
-private fun CaseValeur(poste: Poste, mesure: EtatMesure, onSaisir: (Poste, Double?) -> Unit, modifier: Modifier = Modifier) {
+internal fun CaseValeur(poste: Poste, mesure: EtatMesure, onSaisir: (Poste, Double?) -> Unit, modifier: Modifier = Modifier) {
     val pression = poste == Poste.BP || poste == Poste.HP
     val unite = if (pression) "bar" else "°C"
     val parSonde = mesure.valeurs.containsKey(poste) && poste !in mesure.manuels
@@ -298,7 +298,7 @@ private fun CarteStabilite(d: EtatDiagnostic) {
 }
 
 @Composable
-private fun couleurConstat(p: Position): Color = when (p) {
+internal fun couleurConstat(p: Position): Color = when (p) {
     Position.DANS_LA_CIBLE -> Termine
     Position.BAS, Position.HAUT -> AValider
 }
