@@ -99,6 +99,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │   ├── ServiceItineraire.kt   # le contrat, et la lecture de la réponse
 │       │   │   ├── ItineraireRelais.kt    # la connexion vers le relais d'itinéraire
 │       │   │   ├── MesureEnregistree.kt   # une mesure gardée, son lieu et sa météo
+│       │   │   ├── EnregistrementContinu.kt # la courbe gardée sans qu'on le demande
 │       │   │   ├── Meteo.kt               # la lecture de MET Norway et du géocodage
 │       │   │   ├── MeteoEnLigne.kt        # la seule autre classe qui ouvre une connexion
 │       │   │   ├── Localisation.kt        # la seule à connaître LocationManager
@@ -159,6 +160,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │       ├── EauGlacee.kt       # clim à eau : unité, vanne, groupe, pompe
 │       │   │       ├── Essais.kt          # test de pression, tirage au vide
 │       │   │       ├── InstrumentsConnus.kt  # le registre, nommé par le technicien
+│       │   │       ├── ServiceMesures.kt  # la mesure qui continue application quittée
 │       │   │       └── GestionnaireInstruments.kt  # le seul à connaître android.bluetooth
 │       │   └── ui/                 # écrans, ViewModels et thème
 │       │       ├── FrigoProApp.kt      # coquille : les six onglets et la roue des Réglages
@@ -1461,8 +1463,32 @@ exécutées en émulation) ; le détail octet par octet est dans le document
 - **Les essais vivent dans le ViewModel**, et non en base : ils survivent à un
   changement d'onglet — indispensable pour un test d'une heure — et se
   terminent en un **résumé ajouté aux notes** d'une intervention du jour, ou en
-  un PDF partagé (`PdfEssai`). Les connexions ne sont pas coupées en quittant
-  l'écran tant qu'un essai tourne.
+  un PDF partagé (`PdfEssai`).
+- **Quitter l'écran, ou l'application, ne déconnecte rien.** L'onglet coupait les
+  sondes en se fermant, et l'utilisateur l'a refusé : on pose ses manos, on va
+  remplir la fiche, et la mesure doit continuer. `ServiceMesures`, un service au
+  premier plan de type `connectedDevice`, empêche Android de geler l'application,
+  sous une notification qui porte « Arrêter et déconnecter » ; il tient aussi le
+  processeur éveillé, sans quoi un test écran éteint cesserait de noter ses
+  points. Le ViewModel des instruments appartient à **l'application**
+  (`FrigoProApplication` est son `ViewModelStoreOwner`) : attaché à l'activité, un
+  balayage dans les applications récentes l'emporterait avec le test en cours. Le
+  service démarre depuis `MainActivity`, dès qu'un instrument répond et
+  application visible — Android refuse l'inverse. Une heure sans entendre
+  personne, et `GestionnaireInstruments` renonce : des sondes dans leur mallette
+  videraient la batterie la nuit.
+- **Une sonde perdue ne compte plus** (`EtatInstrument.lectureUtile`) : l'écran
+  montre encore sa dernière valeur, aucun calcul, essai ni enregistrement ne la
+  lit. Une pression figée passerait pour une pression qui tient, et le test
+  conclurait « pas de fuite » parce que le téléphone était au camion.
+- **La mesure s'enregistre toute seule** (`EnregistrementContinu`) tant qu'une
+  sonde parle, à côté du geste « Enregistrer la mesure » : une
+  `MesureEnregistree` ordinaire, dont `serie` porte la courbe entière, réécrite
+  chaque minute — c'est ce qu'on perdrait au pire. Le poids est borné : passé
+  240 points, un sur deux est retiré et le pas double. Changer de fluide ou de
+  mode, ou quinze minutes de silence, en ouvre un autre. Pas de météo : elle
+  demanderait la position en tâche de fond. Aucune colonne n'a été ajoutée,
+  `enContinu` se déduit d'une courbe sans usage de diagnostic.
 - **Le mode Diagnostic** (`Diagnostic.kt`, `EcranDiagnostic`) prolonge
   `Depannage`, qui ne regardait que la surchauffe et le sous-refroidissement à
   seuils fixes. Il en garde le parti — **des pistes, jamais un verdict**, chacune
@@ -1889,6 +1915,8 @@ l'APK : un test rouge bloque la publication.
 | `InstrumentsConnusTest` | Un nom qui survit au redémarrage, deux pinces identiques nommées et colorées différemment, un registre illisible |
 | `MeteoTest` | Le pas de temps le plus proche de la mesure et non le premier, rien de rattaché au-delà de l'heure, chaque échec qui garde son sens, la position envoyée arrondie au kilomètre, l'adresse géocodée et le hasard écarté |
 | `MesuresRepositoryTest` | La position du téléphone avant l'adresse, l'adresse du client en repli, la mesure écrite sans réseau et rattrapée ensuite, rien qui sorte sans météo demandée, l'adresse introuvable gardée |
+| `EnregistrementContinuTest` | Rien de gardé sous la minute, une seule ligne réécrite, une journée entière bornée à 240 points, un changement de fluide ou un long silence qui ouvre un autre enregistrement, la ligne supprimée qui ne revient pas |
+| `ServiceMesuresTest` | La sonde perdue qui ne compte plus dans un calcul, la notification et de quoi arrêter, le service qui s'arrête quand plus rien n'est suivi, le ViewModel des instruments qui survit à l'écran |
 | `ExportMesuresTest` | Le CSV d'un tableur français, la valeur absente vide et jamais zéro, la remarque qui ne décale pas les colonnes, le JSON qui dit ses unités et l'attribution du service |
 | `MiseAJourTest` | La Release plus récente proposée avec son APK, la comparaison numérique et non alphabétique, une réponse sans APK ou au tag inconnu jamais dite « à jour », l'adresse non chiffrée refusée, chaque échec qui garde son sens, le téléchargement tronqué |
 | `MiseAJourViewModelTest` | La version neuve proposée une seule fois par lancement, l'échec du lancement tu et l'échec demandé dit, rien de cherché seul par une build locale, l'APK déjà téléchargée qui ne se retélécharge pas, le téléchargement coupé qui se reprend |
@@ -2179,9 +2207,10 @@ l'application, `INTERNET`, qui est une permission dite *normale* : elle se
 déclare et ne se demande pas à l'utilisateur.
 
 La seconde, `POST_NOTIFICATIONS`, est arrivée avec les factures et c'est la
-**première que l'utilisateur voit** — voir « Les factures ». Elle ne sert qu'au
-rappel du matin, l'application marche entièrement sans, et elle n'est demandée
-qu'au moment où l'écran des factures propose le rappel.
+**première que l'utilisateur voit** — voir « Les factures ». Elle sert au
+rappel du matin et à la notification d'une mesure en cours, l'application marche
+entièrement sans, et elle n'est demandée qu'au moment où l'écran des factures
+propose le rappel, ou au premier instrument connecté.
 
 ### Pourquoi un relais, et pas une clé
 

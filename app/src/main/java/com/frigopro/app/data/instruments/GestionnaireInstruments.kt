@@ -24,6 +24,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -31,6 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** Un appareil entendu pendant la recherche, reconnu ou non. */
 data class Decouverte(
@@ -48,7 +52,17 @@ data class EtatInstrument(
     val lecture: Lecture = Lecture.RIEN,
     /** Horloge monotone de la dernière mesure, pour dire « il y a 12 s ». */
     val mesureLe: Long = 0,
-)
+) {
+    /**
+     * Ce sur quoi on a le droit de calculer : rien, dès que la liaison est perdue.
+     *
+     * L'écran peut montrer la dernière valeur d'une sonde « Perdue » ; un calcul,
+     * un essai ou un enregistrement, non. Une pression figée passerait pour une
+     * pression qui tient, et un test d'étanchéité conclurait « pas de fuite »
+     * parce que le téléphone était au camion.
+     */
+    val lectureUtile: Lecture get() = if (liaison == EtatLiaison.CONNECTE) lecture else Lecture.RIEN
+}
 
 /**
  * Le Bluetooth des instruments : recherche, connexions, mesures.
@@ -80,7 +94,24 @@ class GestionnaireInstruments(
     private val _etats = MutableStateFlow<Map<String, EtatInstrument>>(emptyMap())
     val etats: StateFlow<Map<String, EtatInstrument>> = _etats.asStateFlow()
 
-    private val connexions = mutableMapOf<String, ConnexionInstrument>()
+    private val connexions = ConcurrentHashMap<String, ConnexionInstrument>()
+
+    init {
+        // Des sondes rangées dans leur mallette ne doivent pas vider la batterie
+        // la nuit : au bout d'une heure sans entendre personne, on renonce.
+        // Une heure et non dix minutes, parce qu'on laisse un test de pression
+        // tourner pendant qu'on va chercher une pièce, et qu'il doit reprendre.
+        portee.launch {
+            etats.map { e -> e.isNotEmpty() && e.values.none { it.liaison == EtatLiaison.CONNECTE } }
+                .distinctUntilChanged()
+                .collectLatest { personne ->
+                    if (personne) {
+                        delay(ABANDON_MS)
+                        deconnecterTous()
+                    }
+                }
+        }
+    }
 
     val disponible: Boolean get() = adaptateur != null
     val active: Boolean get() = runCatching { adaptateur?.isEnabled == true }.getOrDefault(false)
@@ -159,10 +190,11 @@ class GestionnaireInstruments(
     private inner class ConnexionInstrument(
         private val appareil: BluetoothDevice,
         private val pilote: Pilote,
-        private val publier: ((EtatInstrument) -> EtatInstrument) -> Unit,
+        private val emettre: ((EtatInstrument) -> EtatInstrument) -> Unit,
     ) {
         private var gatt: BluetoothGatt? = null
         private var ecriture: BluetoothGattCharacteristic? = null
+        @Volatile
         private var fermee = false
         private var derniereMesure = 0L
         private var tentatives = 0
@@ -170,12 +202,19 @@ class GestionnaireInstruments(
         private var attente: CompletableDeferred<Boolean>? = null
         private var surveillance: Job? = null
 
+        /** Une connexion fermée se tait : un dernier rappel d'Android ferait réapparaître l'instrument. */
+        private fun publier(transformation: (EtatInstrument) -> EtatInstrument) {
+            if (!fermee) emettre(transformation)
+        }
+
         fun ouvrir() {
             publier { it.copy(liaison = EtatLiaison.CONNEXION) }
             gatt = runCatching {
                 appareil.connectGatt(contexte, false, rappel, BluetoothDevice.TRANSPORT_LE)
             }.getOrNull()
-            if (gatt == null) publier { it.copy(liaison = EtatLiaison.DECONNECTE) }
+            // Bluetooth éteint : on retentera, sans quoi le rallumer ne ferait
+            // rien revenir — l'instrument passerait pour déjà suivi.
+            if (gatt == null) perdue()
         }
 
         fun fermer() {
@@ -264,7 +303,8 @@ class GestionnaireInstruments(
             ecriture = e
             if (!activerNotifications(g, n)) { g.disconnect(); return@launch }
             tentatives = 0
-            publier { it.copy(liaison = EtatLiaison.CONNECTE) }
+            // La lecture repart de rien : celle d'avant la coupure n'est plus une mesure.
+            publier { it.copy(liaison = EtatLiaison.CONNECTE, lecture = Lecture.RIEN) }
             connus.vu(appareil.address, System.currentTimeMillis())
             derniereMesure = SystemClock.elapsedRealtime()
             pilote.ouverture().forEach { ecrire(it); delay(80) }
@@ -272,6 +312,12 @@ class GestionnaireInstruments(
             surveillance = portee.launch {
                 while (isActive) {
                     delay(1_000)
+                    // Certains téléphones n'annoncent pas la coupure quand on
+                    // éteint le Bluetooth : l'instrument resterait « connecté ».
+                    if (!active) {
+                        perdue()
+                        return@launch
+                    }
                     val silence = SystemClock.elapsedRealtime() - derniereMesure
                     val relance = pilote.relance(silence)
                     if (relance.isNotEmpty()) {
@@ -343,6 +389,7 @@ class GestionnaireInstruments(
     }
 
     private companion object {
+        const val ABANDON_MS = 60 * 60_000L
         val CCCD: UUID = uuid16(0x2902)
         val SERVICES_STANDARD = setOf(uuid16(0x1800), uuid16(0x1801), uuid16(0x180A), uuid16(0x180F))
         const val NOTIFY = BluetoothGattCharacteristic.PROPERTY_NOTIFY

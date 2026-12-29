@@ -90,6 +90,7 @@ object ExportMesures {
             "meteo.pressionMerHpa" to "hPa, ramenée au niveau de la mer",
             "meteo.ventMs" to "m/s",
             "serie.s" to "secondes depuis le début de la session",
+            "serie.tRep, tSouf, tExt" to "°C : reprise, soufflage, air extérieur",
         ),
         val avertissements: List<String> = listOf(
             "Les saturations, la surchauffe et le sous-refroidissement sont calculés par FrigoPro sur ses courbes (CoolProp) : rosée à l'aspiration, bulle au liquide.",

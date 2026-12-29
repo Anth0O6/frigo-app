@@ -21,8 +21,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.frigopro.app.FrigoProApplication
+import com.frigopro.app.data.RappelsFactures
+import com.frigopro.app.data.instruments.EtatLiaison
 import com.frigopro.app.data.instruments.Grandeur
 import com.frigopro.app.data.instruments.Poste
 import com.frigopro.app.data.instruments.Role
@@ -59,6 +64,22 @@ internal fun GarderEcranAllume() {
 }
 
 /**
+ * Le ViewModel des instruments, tenu par l'application et non par l'activité :
+ * la mesure et les essais continuent quand l'écran disparaît.
+ */
+@Composable
+private fun instrumentsViewModel(): InstrumentsViewModel {
+    val application = LocalContext.current.applicationContext as FrigoProApplication
+    return viewModel(
+        viewModelStoreOwner = application,
+        factory = InstrumentsViewModel.Factory,
+        extras = MutableCreationExtras().apply {
+            set(ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY, application)
+        },
+    )
+}
+
+/**
  * L'onglet Mesures : les instruments connectés et ce qu'on fait avec.
  *
  * Même parti que partout ailleurs : un écran **remplace** l'autre, un
@@ -73,7 +94,7 @@ internal fun GarderEcranAllume() {
 fun InstrumentsRoute(
     vue: VueInstruments,
     onVue: (VueInstruments) -> Unit,
-    viewModel: InstrumentsViewModel = viewModel(factory = InstrumentsViewModel.Factory),
+    viewModel: InstrumentsViewModel = instrumentsViewModel(),
 ) {
     val contexte = LocalContext.current
     val portee = rememberCoroutineScope()
@@ -90,6 +111,7 @@ fun InstrumentsRoute(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val enregistrees by viewModel.mesuresEnregistrees.collectAsStateWithLifecycle()
     val meteoEnCours by viewModel.meteoEnCours.collectAsStateWithLifecycle()
+    val enregistreDepuis by viewModel.enregistreDepuis.collectAsStateWithLifecycle()
 
     var ficheAdresse by rememberSaveable { mutableStateOf<String?>(null) }
     var joindre by remember { mutableStateOf<(() -> String?)?>(null) }
@@ -113,8 +135,20 @@ fun InstrumentsRoute(
     LaunchedEffect(Unit) {
         if (!permis) demande.launch(PERMISSIONS) else viewModel.connecterTous()
     }
-    DisposableEffect(Unit) { onDispose { viewModel.deconnecterTous() } }
     GarderEcranAllume()
+
+    // La mesure continue une fois l'application quittée, et c'est la notification
+    // qui le dit et permet de l'arrêter : on la demande quand elle a un objet, au
+    // premier instrument connecté. Refusée, la mesure continue de même.
+    val demandeNotification = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val connecte = etats.any { it.value.liaison == EtatLiaison.CONNECTE }
+    var notificationDemandee by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(connecte) {
+        if (connecte && !notificationDemandee && Build.VERSION.SDK_INT >= 33 && !RappelsFactures.notificationsAutorisees(contexte)) {
+            notificationDemandee = true
+            demandeNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     LaunchedEffect(message) {
         message?.let {
@@ -153,6 +187,8 @@ fun InstrumentsRoute(
             onAjouter = { onVue(VueInstruments.RECHERCHE) },
             onOuvrir = { ficheAdresse = it.adresse; onVue(VueInstruments.FICHE) },
             onConnecter = viewModel::connecterTous,
+            enregistreDepuis = enregistreDepuis,
+            onDeconnecter = viewModel::deconnecterTous,
         )
 
         VueInstruments.RECHERCHE -> {
@@ -262,7 +298,7 @@ fun InstrumentsRoute(
         VueInstruments.PRESSION -> {
             val actuelle = mesure.valeurs[Poste.HP] ?: mesure.valeurs[Poste.BP]
             val temperature = instruments.firstOrNull { it.role == Role.AMBIANCE || it.role == Role.EXTERIEUR }
-                ?.let { i -> etats[i.adresse]?.lecture?.let { it.valeur(Grandeur.TEMPERATURE_AIR) ?: it.valeur(Grandeur.TEMPERATURE) } }
+                ?.let { i -> etats[i.adresse]?.lectureUtile?.let { it.valeur(Grandeur.TEMPERATURE_AIR) ?: it.valeur(Grandeur.TEMPERATURE) } }
                 ?: mesure.valeurs[Poste.ASPIRATION] ?: mesure.valeurs[Poste.LIQUIDE]
             EcranEssaiPression(
                 essai = pression,
@@ -283,7 +319,7 @@ fun InstrumentsRoute(
         }
 
         VueInstruments.VIDE -> {
-            val actuel = instruments.firstNotNullOfOrNull { etats[it.adresse]?.lecture?.valeur(Grandeur.VIDE) }
+            val actuel = instruments.firstNotNullOfOrNull { etats[it.adresse]?.lectureUtile?.valeur(Grandeur.VIDE) }
             EcranEssaiVide(
                 essai = vide,
                 videActuel = actuel,

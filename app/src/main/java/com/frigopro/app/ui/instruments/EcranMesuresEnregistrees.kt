@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.frigopro.app.data.MesureEnregistree
 import com.frigopro.app.data.Meteo
+import com.frigopro.app.data.PointSerie
 import com.frigopro.app.ui.Nombres
 import com.frigopro.app.ui.composants.BarreActions
 import com.frigopro.app.ui.composants.BoutonContour
@@ -36,7 +37,10 @@ import com.frigopro.app.ui.composants.BoutonDiscret
 import com.frigopro.app.ui.composants.CaseACocher
 import com.frigopro.app.ui.composants.Carte
 import com.frigopro.app.ui.composants.Encart
+import com.frigopro.app.ui.theme.AValider
+import com.frigopro.app.ui.theme.BleuClair
 import com.frigopro.app.ui.theme.StyleChiffrePetit
+import com.frigopro.app.ui.theme.Termine
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -84,7 +88,8 @@ internal fun EcranMesuresEnregistrees(
             Encart(
                 texte = "Aucune mesure pour l'instant. Depuis la mesure en direct ou le diagnostic, " +
                     "« Enregistrer la mesure » garde les pressions, les températures, les saturations, " +
-                    "et la météo extérieure du lieu à ce moment-là.",
+                    "et la météo extérieure du lieu à ce moment-là. Tant qu'une sonde est connectée, " +
+                    "la mesure s'enregistre aussi toute seule ici.",
                 icone = Icons.Filled.Cloud,
             )
         } else {
@@ -127,6 +132,8 @@ private fun CarteMesure(
     onSupprimer: () -> Unit,
 ) {
     val m = mesure
+    val points = remember(m.serie) { m.points }
+    var courbes by rememberSaveable(m.id) { mutableStateOf(false) }
     Carte {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -178,11 +185,50 @@ private fun CarteMesure(
         if (lieu.isNotBlank()) {
             Text("$lieu · ${m.origineLieu.libelle.lowercase()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val points = m.points.size
-        if (points > 0) {
-            Text("Avec la session du diagnostic : $points points", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (points.isNotEmpty()) {
+            Text(
+                if (m.enContinu) "Enregistrement continu · ${texteDuree(points.last().s)}" else "Avec la session du diagnostic : ${points.size} points",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (points.size >= 2) {
+                BoutonDiscret(
+                    texte = if (courbes) "Masquer les courbes" else "Voir les courbes",
+                    onClick = { courbes = !courbes },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (courbes) CourbesMesure(points)
         }
         if (m.notes.isNotBlank()) Text(m.notes, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Pressions, écarts et températures dans le temps ; une grandeur jamais mesurée n'a pas sa courbe. */
+@Composable
+private fun CourbesMesure(points: List<PointSerie>) {
+    fun serie(f: (PointSerie) -> Double?) = points.mapNotNull { p -> f(p)?.let { p.s to it } }
+    listOf(
+        listOf(Triple("BP (bar)", BleuClair, serie { it.bp })),
+        listOf(Triple("HP (bar)", AValider, serie { it.hp })),
+        listOf(Triple("Surchauffe (K)", BleuClair, serie { it.sh }), Triple("Sous-refroid. (K)", AValider, serie { it.sc })),
+        listOf(
+            Triple("Aspi. (°C)", BleuClair, serie { it.tAsp }),
+            Triple("Liquide (°C)", AValider, serie { it.tLiq }),
+        ),
+        listOf(
+            Triple("Reprise (°C)", BleuClair, serie { it.tRep }),
+            Triple("Soufflage (°C)", AValider, serie { it.tSouf }),
+            Triple("Air ext. (°C)", Termine, serie { it.tExt }),
+        ),
+    ).forEach { groupe ->
+        val presentes = groupe.filter { it.third.size >= 2 }
+        if (presentes.isNotEmpty()) {
+            Courbe(series = presentes.map { it.third to it.second }, hauteur = 90.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                presentes.forEach { (nom, couleur, _) -> Text(nom, style = MaterialTheme.typography.bodySmall, color = couleur) }
+            }
+        }
     }
 }
 

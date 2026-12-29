@@ -9,6 +9,7 @@ import com.frigopro.app.FrigoProApplication
 import com.frigopro.app.data.Caloporteur
 import com.frigopro.app.data.ClientRepository
 import com.frigopro.app.data.CourbesSaturation
+import com.frigopro.app.data.EnregistrementContinu
 import com.frigopro.app.data.ExportMesures
 import com.frigopro.app.data.MesureEnregistree
 import com.frigopro.app.data.MesuresRepository
@@ -74,7 +75,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -197,12 +201,13 @@ data class Destination(val id: String, val libelle: String)
  * Les instruments connectés : registre, mesure en direct, essais.
  *
  * Tout ce que dit l'écran se recalcule à partir de deux flux — les instruments
- * connus et leurs lectures — une fois par seconde. Rien n'est stocké de la mesure
- * en direct : c'est une vue sur ce que disent les sondes, et elle cesse avec elles.
- * Les essais, eux, accumulent leurs points ici pour toute leur durée ; ils
- * survivent donc à un changement d'onglet, ce qui est indispensable pour un test
- * de pression d'une heure, mais pas à la fermeture de l'application, qu'un
- * technicien ne fait pas au milieu d'un essai.
+ * connus et leurs lectures — une fois par seconde. Tant qu'une sonde parle,
+ * l'[EnregistrementContinu] l'écrit en base chaque minute, sans qu'on le demande.
+ *
+ * Ce ViewModel appartient à **l'application** et non à l'écran (voir
+ * `FrigoProApplication`) : quitter l'onglet, ou l'application, n'interrompt ni la
+ * mesure ni un essai. Seul le geste de déconnecter les arrête, et il les conclut
+ * sur ce qu'ils ont vu plutôt que de les laisser tourner dans le vide.
  */
 class InstrumentsViewModel(
     private val bluetooth: GestionnaireInstruments,
@@ -228,7 +233,9 @@ class InstrumentsViewModel(
     private val verifies: StateFlow<Set<String>> = verifications.verifies
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-    val destinations: StateFlow<List<Destination>> = interventions.observerJournee(LocalDate.now())
+    // Le jour est relu à chaque ouverture de l'onglet : ce ViewModel vit aussi
+    // longtemps que l'application, et proposerait sinon la tournée d'hier.
+    val destinations: StateFlow<List<Destination>> = flow { emitAll(interventions.observerJournee(LocalDate.now())) }
         .map { liste -> liste.map { Destination(it.id, libelle(it)) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -263,11 +270,29 @@ class InstrumentsViewModel(
     private var essaiPression: Job? = null
     private var essaiVide: Job? = null
     private var session: Job? = null
+    private val continu = EnregistrementContinu()
+
+    /** Depuis quand la mesure s'enregistre toute seule ; `null` si rien ne s'enregistre. */
+    private val _enregistreDepuis = MutableStateFlow<Instant?>(null)
+    val enregistreDepuis: StateFlow<Instant?> = _enregistreDepuis.asStateFlow()
 
     init {
         viewModelScope.launch {
+            var tours = 0
+            while (isActive) {
+                delay(CONTINU_PAS_MS)
+                noterEnContinu()
+                if (++tours % CONTINU_ECRITURE_TOURS == 0) continu.instantane()?.let { garder(it) }
+            }
+        }
+        viewModelScope.launch {
+            // Plus aucun instrument suivi : on vient de déconnecter, ici ou
+            // depuis la notification. Tout ce qui tournait se conclut.
+            bluetooth.etats.map { it.isEmpty() }.distinctUntilChanged().collect { vide -> if (vide) conclure() }
+        }
+        viewModelScope.launch {
             combine(connus.liste, bluetooth.etats, verifies) { a, b, c -> Triple(a, b, c) }.collect { (liste, etats, ver) ->
-                recalculer(liste, etats.mapValues { it.value.lecture }, ver)
+                recalculer(liste, etats.mapValues { it.value.lectureUtile }, ver)
             }
         }
         viewModelScope.launch {
@@ -331,10 +356,33 @@ class InstrumentsViewModel(
         rafraichirEau()
     }
 
+    /** Seulement si une sonde parle : recopier des valeurs tapées ferait une courbe plate et fausse. */
+    private suspend fun noterEnContinu() {
+        val m = _mesure.value
+        if ((m.valeurs.keys - m.manuels).isEmpty()) return
+        val clos = continu.noter(photo(Instant.now()))
+        _enregistreDepuis.value = continu.debut
+        clos?.let { garder(it) }
+    }
+
+    /** Sans météo : elle demanderait la position en tâche de fond, ce que l'application ne fait pas. */
+    private suspend fun garder(m: MesureEnregistree) {
+        mesures.enregistrer(m, meteo = false, position = null, adresseRepli = "")
+    }
+
+    private suspend fun conclure() {
+        if (_pression.value.enCours) arreterPression()
+        if (_vide.value.phase == PhaseVide.TIRAGE || _vide.value.phase == PhaseVide.REMONTEE) terminerVide()
+        if (_diagnostic.value.enregistrement) arreterSession()
+        val clos = continu.clore()
+        _enregistreDepuis.value = null
+        clos?.let { garder(it) }
+    }
+
     /** Un réglage — fluide, mode, source — ne passe par aucun flux : on recalcule à la main. */
     private fun relancerCalcul() = recalculer(
         connus.liste.value,
-        bluetooth.etats.value.mapValues { it.value.lecture },
+        bluetooth.etats.value.mapValues { it.value.lectureUtile },
         verifies.value,
     )
 
@@ -343,12 +391,9 @@ class InstrumentsViewModel(
     fun chercher() = bluetooth.chercher()
     fun arreterRecherche() = bluetooth.arreterRecherche()
     fun connecterTous() = bluetooth.connecterTous()
-    fun deconnecterTous() {
-        if (_pression.value.enCours || _vide.value.phase == PhaseVide.TIRAGE || _vide.value.phase == PhaseVide.REMONTEE) return
-        // Une session de diagnostic se poursuit hors de l'écran, comme un essai.
-        if (_diagnostic.value.enregistrement) return
-        bluetooth.deconnecterTous()
-    }
+
+    /** Le geste de l'utilisateur, et lui seul : quitter l'écran ne déconnecte plus rien. */
+    fun deconnecterTous() = bluetooth.deconnecterTous()
 
     fun nomPropose(modele: String) = connus.nomPropose(modele)
     fun couleurProposee() = connus.couleurProposee()
@@ -404,7 +449,7 @@ class InstrumentsViewModel(
     }
 
     fun candidates(poste: Poste): List<Source> =
-        Affectation.candidates(poste, connus.liste.value, bluetooth.etats.value.mapValues { it.value.lecture })
+        Affectation.candidates(poste, connus.liste.value, bluetooth.etats.value.mapValues { it.value.lectureUtile })
 
     /** Une valeur tapée pour un poste ; `null` l'efface. */
     fun saisir(poste: Poste, valeur: Double?) {
@@ -631,6 +676,28 @@ class InstrumentsViewModel(
         }
     }
 
+    /** Ce que disent les instruments à l'instant, prêt à être gardé. */
+    private fun photo(prisLe: Instant): MesureEnregistree {
+        val m = _mesure.value
+        return MesureEnregistree(
+            prisLe = prisLe,
+            fluide = Fluides.afficher(m.fluide),
+            mode = m.mode.libelle,
+            bpBar = m.valeurs[Poste.BP]?.arrondi(),
+            hpBar = m.valeurs[Poste.HP]?.arrondi(),
+            aspirationC = m.valeurs[Poste.ASPIRATION]?.arrondi(),
+            liquideC = m.valeurs[Poste.LIQUIDE]?.arrondi(),
+            repriseC = m.valeurs[Poste.REPRISE]?.arrondi(),
+            soufflageC = m.valeurs[Poste.SOUFFLAGE]?.arrondi(),
+            exterieurC = m.valeurs[Poste.EXTERIEUR]?.arrondi(),
+            evaporationC = m.bilan.evaporationC?.arrondi(),
+            condensationC = m.bilan.condensationC?.arrondi(),
+            surchauffeK = m.bilan.surchauffeK?.arrondi(),
+            sousRefroidissementK = m.bilan.sousRefroidissementK?.arrondi(),
+            saisiesManuelles = m.manuels.sortedBy { it.ordinal }.joinToString(",") { it.name },
+        )
+    }
+
     /**
      * Garde la mesure du moment, avec son lieu et la météo extérieure.
      *
@@ -644,30 +711,14 @@ class InstrumentsViewModel(
      * le compte-rendu garde ses quatre chiffres, la mesure garde tout le reste.
      */
     fun enregistrerMesure(destination: Destination?, notes: String, avecMeteo: Boolean, avecSession: Boolean) {
-        val m = _mesure.value
         val d = _diagnostic.value
         val prisLe = Instant.now()
         val serie = if (avecSession) d.points.map {
             PointSerie(it.secondes, it.bpBar, it.hpBar, it.surchauffeK, it.sousRefroidissementK, it.evaporationC, it.condensationC, it.aspirationC, it.liquideC)
         } else emptyList()
-        val base = MesureEnregistree(
-            prisLe = prisLe,
-            fluide = Fluides.afficher(m.fluide),
-            mode = m.mode.libelle,
+        val base = photo(prisLe).copy(
             application = if (avecSession) d.application.libelle else "",
             detendeur = if (avecSession) d.detendeur.libelle else "",
-            bpBar = m.valeurs[Poste.BP]?.arrondi(),
-            hpBar = m.valeurs[Poste.HP]?.arrondi(),
-            aspirationC = m.valeurs[Poste.ASPIRATION]?.arrondi(),
-            liquideC = m.valeurs[Poste.LIQUIDE]?.arrondi(),
-            repriseC = m.valeurs[Poste.REPRISE]?.arrondi(),
-            soufflageC = m.valeurs[Poste.SOUFFLAGE]?.arrondi(),
-            exterieurC = m.valeurs[Poste.EXTERIEUR]?.arrondi(),
-            evaporationC = m.bilan.evaporationC?.arrondi(),
-            condensationC = m.bilan.condensationC?.arrondi(),
-            surchauffeK = m.bilan.surchauffeK?.arrondi(),
-            sousRefroidissementK = m.bilan.sousRefroidissementK?.arrondi(),
-            saisiesManuelles = m.manuels.sortedBy { it.ordinal }.joinToString(",") { it.name },
             notes = notes.trim(),
             serie = serieEnTexte(serie),
         )
@@ -720,6 +771,12 @@ class InstrumentsViewModel(
     }
 
     fun supprimerMesure(id: String) {
+        // Supprimer l'enregistrement en cours en commence un autre, sans quoi la
+        // ligne reviendrait à la minute suivante.
+        if (continu.estEnCours(id)) {
+            continu.abandonner()
+            _enregistreDepuis.value = null
+        }
         viewModelScope.launch { mesures.supprimer(id) }
     }
 
@@ -754,7 +811,7 @@ class InstrumentsViewModel(
 
     /** La température du tube, si une sonde la mesure, pour compenser. */
     private fun temperatureTest(): Double? {
-        val lectures = bluetooth.etats.value.mapValues { it.value.lecture }
+        val lectures = bluetooth.etats.value.mapValues { it.value.lectureUtile }
         val ambiance = connus.liste.value.firstOrNull { it.role == Role.AMBIANCE || it.role == Role.EXTERIEUR }
             ?.let { i ->
                 listOf(Grandeur.TEMPERATURE_AIR, Grandeur.TEMPERATURE, Grandeur.TEMPERATURE_SURFACE)
@@ -798,7 +855,7 @@ class InstrumentsViewModel(
     // — Tirage au vide —————————————————————————————————————————————————————
 
     private fun videActuel(): Double? {
-        val lectures = bluetooth.etats.value.mapValues { it.value.lecture }
+        val lectures = bluetooth.etats.value.mapValues { it.value.lectureUtile }
         return connus.liste.value.firstNotNullOfOrNull { lectures[it.adresse]?.valeur(Grandeur.VIDE) }
     }
 
@@ -936,6 +993,9 @@ class InstrumentsViewModel(
         /** Un point toutes les cinq secondes, vingt minutes au plus. */
         private const val SESSION_PAS_MS = 5_000L
         private const val SESSION_MAX = 240
+        private const val CONTINU_PAS_MS = 5_000L
+        /** Une écriture par minute : c'est ce qu'on perdrait au pire si Android tuait l'application. */
+        private const val CONTINU_ECRITURE_TOURS = 12
         private const val POINTS_MAX = 3_600
         private const val PAS_PRESSION_MS = 10_000L
         private const val PAS_VIDE_MS = 2_000L
