@@ -23,7 +23,8 @@
     <!--
         La seconde permission, et la première que l'utilisateur voit : depuis
         Android 13, notifier se demande. Elle ne sert qu'aux **factures échues**
-        (voir `RappelsFactures`), et l'application fonctionne entièrement sans —
+        (voir `RappelsFactures`) et à la **mesure en cours** application quittée
+        (voir `ServiceMesures`), et l'application fonctionne entièrement sans —
         les impayés paraissent alors sur l'accueil, où ils paraissent de toute
         façon. C'est pour cela qu'elle n'est demandée qu'au moment où l'écran des
         factures propose le rappel, et jamais au démarrage : une permission
@@ -75,6 +76,16 @@
     -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!--
+        La mesure qui continue application quittée (voir `ServiceMesures`) : un
+        service au premier plan, du type que demande un appareil connecté, et le
+        verrou qui empêche le processeur de s'endormir écran éteint. Les trois
+        sont des permissions normales : elles se déclarent et ne se demandent pas.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Le Bluetooth est un plus : un téléphone sans lui garde tout le reste. -->
     <uses-feature
         android:name="android.hardware.bluetooth_le"
@@ -100,6 +111,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".data.instruments.ServiceMesures"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <!--
             Par où l'application d'appareil photo écrit dans notre dossier privé :
             elle reçoit un URI `content://` valable le temps de la prise de vue,

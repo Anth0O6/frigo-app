@@ -54,6 +54,11 @@ import com.frigopro.app.ui.theme.StyleChiffre
 import com.frigopro.app.ui.theme.StyleChiffrePetit
 import com.frigopro.app.ui.theme.Termine
 import com.frigopro.app.ui.theme.Urgence
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val FORMAT_HEURE = DateTimeFormatter.ofPattern("HH:mm")
 
 /** L'accueil des instruments : ce qu'on peut faire, et avec quoi. */
 @Composable
@@ -72,6 +77,9 @@ internal fun EcranAccueilInstruments(
     onAjouter: () -> Unit,
     onOuvrir: (InstrumentConnu) -> Unit,
     onConnecter: () -> Unit,
+    /** Depuis quand la mesure s'enregistre toute seule ; `null` si aucune sonde ne parle. */
+    enregistreDepuis: Instant?,
+    onDeconnecter: () -> Unit,
 ) {
     val connectes = etats.count { it.value.liaison == EtatLiaison.CONNECTE }
     CadreInstruments(
@@ -83,6 +91,14 @@ internal fun EcranAccueilInstruments(
         onRetour = onRetour,
     ) {
         if (alerte != null) Encart(texte = alerte, alerte = true, icone = Icons.Filled.Warning, onClick = onAlerte, complement = onAlerte?.let { "Toucher pour régler" })
+
+        if (enregistreDepuis != null) {
+            Encart(
+                texte = "Enregistrement en cours depuis ${enregistreDepuis.atZone(ZoneId.systemDefault()).format(FORMAT_HEURE)}. " +
+                    "Il continue si vous changez d'onglet ou quittez l'application, et se retrouve dans « Mesures enregistrées ».",
+                icone = Icons.Filled.Bluetooth,
+            )
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TuileAction("Mesure\nen direct", Icons.Filled.Thermostat, onDirect, Modifier.weight(1f))
@@ -132,6 +148,9 @@ internal fun EcranAccueilInstruments(
         BoutonPlein(texte = "Ajouter un instrument", onClick = onAjouter, modifier = Modifier.fillMaxWidth())
         if (instruments.isNotEmpty() && connectes < instruments.size) {
             BoutonDiscret(texte = "Reconnecter les instruments", onClick = onConnecter, modifier = Modifier.fillMaxWidth())
+        }
+        if (etats.isNotEmpty()) {
+            BoutonDiscret(texte = "Arrêter et déconnecter", onClick = onDeconnecter, modifier = Modifier.fillMaxWidth())
         }
     }
 }

@@ -84,11 +84,18 @@ data class MesureEnregistree(
     /**
      * La session du diagnostic qui a précédé, en JSON ([PointSerie]) : une
      * courbe dit si la mesure a été prise régime établi, et c'est la première
-     * question qu'un formateur — ou une IA — pose. Vide pour une mesure ponctuelle.
+     * question qu'un formateur — ou une IA — pose. Vide pour une mesure ponctuelle ;
+     * la mesure entière pour un [EnregistrementContinu].
      */
     val serie: String = "",
     val modifieLe: Instant = Instant.EPOCH,
 ) {
+    /**
+     * Écrite toute seule par l'[EnregistrementContinu]. Déduit et non stocké : une
+     * courbe ne vient sinon que du diagnostic, qui dit toujours son usage.
+     */
+    val enContinu: Boolean get() = serie.isNotBlank() && application.isBlank()
+
     val aMeteo: Boolean get() = meteoTemperatureC != null
     val position: Position? get() {
         val la = latitude ?: return null
@@ -112,7 +119,7 @@ data class MesureEnregistree(
         if (serie.isBlank()) emptyList() else runCatching { JSON_SERIE.decodeFromString<List<PointSerie>>(serie) }.getOrDefault(emptyList())
 }
 
-/** Un point de la session, à cinq secondes d'intervalle. */
+/** Un point de la session, à cinq secondes d'intervalle au moins. */
 @Serializable
 data class PointSerie(
     val s: Double,
@@ -124,6 +131,9 @@ data class PointSerie(
     val tCond: Double? = null,
     val tAsp: Double? = null,
     val tLiq: Double? = null,
+    val tRep: Double? = null,
+    val tSouf: Double? = null,
+    val tExt: Double? = null,
 )
 
 internal val JSON_SERIE = Json { ignoreUnknownKeys = true; explicitNulls = false }

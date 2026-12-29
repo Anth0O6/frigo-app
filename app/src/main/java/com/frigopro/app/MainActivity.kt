@@ -15,11 +15,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.frigopro.app.data.Parametres
+import com.frigopro.app.data.instruments.ServiceMesures
 import com.frigopro.app.ui.EcranDemarrage
 import com.frigopro.app.ui.EcranPlantage
 import com.frigopro.app.ui.FrigoProApp
 import com.frigopro.app.ui.theme.FrigoProTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** Unique activité de l'application : héberge l'arbre Compose. */
 class MainActivity : ComponentActivity() {
@@ -55,7 +62,21 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val parametres = (application as FrigoProApplication).conteneur.parametres.parametres
+        val conteneur = (application as FrigoProApplication).conteneur
+        val parametres = conteneur.parametres.parametres
+
+        // Dès qu'un instrument répond, le service qui garde la mesure en vie
+        // démarre — ici et non dans l'onglet Mesures, qu'on a pu quitter entre
+        // la recherche et la connexion. Seulement l'application visible : c'est
+        // la condition d'Android, et chaque retour à l'écran revérifie.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                conteneur.instruments.etats
+                    .map { ServiceMesures.connectes(it) > 0 }
+                    .distinctUntilChanged()
+                    .collect { connecte -> if (connecte) ServiceMesures.demarrer(this@MainActivity) }
+            }
+        }
 
         setContent {
             // `null` tant que la base n'a rien rendu, et c'est toute la
