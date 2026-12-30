@@ -200,7 +200,7 @@ internal fun LigneInstrument(i: InstrumentConnu, etat: EtatInstrument?, onClick:
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(i.nom, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text(
-                    listOfNotNull(i.modele, i.role.takeIf { it != Role.LIBRE }?.court).joinToString(" · "),
+                    listOfNotNull(i.modele, i.role.takeIf { it != Role.LIBRE }?.court, "corrigée".takeIf { i.decalages.isNotEmpty() }).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -340,6 +340,8 @@ internal fun EcranFicheInstrument(
     instrument: InstrumentConnu,
     etat: EtatInstrument?,
     onModifier: (InstrumentConnu) -> Unit,
+    onDecaler: (Grandeur, Double) -> Unit,
+    onZero: () -> Unit,
     onOublier: () -> Unit,
     onRetour: () -> Unit,
 ) {
@@ -367,6 +369,7 @@ internal fun EcranFicheInstrument(
             }
             etat?.lecture?.fluide?.let { Text("Fluide affiché : $it", style = MaterialTheme.typography.bodySmall) }
         }
+        SectionCorrections(instrument, etat, onDecaler, onZero)
         Section(intitule = "Identité") {
             Text("${instrument.marque.libelle} · ${instrument.categorie.libelle} · ${instrument.adresse}", style = MaterialTheme.typography.bodySmall)
             Text("Rôle : ${instrument.role.libelle}")

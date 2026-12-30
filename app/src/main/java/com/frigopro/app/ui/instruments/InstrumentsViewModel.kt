@@ -35,6 +35,7 @@ import com.frigopro.app.data.instruments.AnalyseEau
 import com.frigopro.app.data.instruments.AnalyseStabilite
 import com.frigopro.app.data.instruments.Application
 import com.frigopro.app.data.instruments.Cibles
+import com.frigopro.app.data.instruments.Corrections
 import com.frigopro.app.data.instruments.CoteEau
 import com.frigopro.app.data.instruments.Detendeur
 import com.frigopro.app.data.instruments.EtatStabilite
@@ -54,6 +55,7 @@ import com.frigopro.app.data.instruments.EntreesFrigo
 import com.frigopro.app.data.instruments.EssaiPression
 import com.frigopro.app.data.instruments.EssaiVide
 import com.frigopro.app.data.instruments.EtatInstrument
+import com.frigopro.app.data.instruments.EtatLiaison
 import com.frigopro.app.data.instruments.GestionnaireInstruments
 import com.frigopro.app.data.instruments.Grandeur
 import com.frigopro.app.data.instruments.InstrumentConnu
@@ -417,6 +419,27 @@ class InstrumentsViewModel(
     }
 
     fun modifier(instrument: InstrumentConnu) = connus.enregistrer(instrument)
+
+    /** Décale une grandeur d'une sonde ; zéro rend la valeur lue. */
+    fun decaler(adresse: String, grandeur: Grandeur, decalage: Double) {
+        if (essaiEnCours()) return
+        connus.decaler(adresse, mapOf(grandeur to decalage))
+    }
+
+    /** Fait le zéro des pressions de ces instruments, et nomme celles qui ne sont pas à l'air libre. */
+    fun remettreAZero(adresses: Collection<String>) {
+        if (essaiEnCours()) return
+        val zeros = adresses.distinct().mapNotNull { a ->
+            bluetooth.etats.value[a]?.takeIf { it.liaison == EtatLiaison.CONNECTE }?.let { a to Corrections.zero(it.brute) }
+        }
+        zeros.forEach { (a, z) -> if (z.decalages.isNotEmpty()) connus.decaler(a, z.decalages) }
+        _message.value = messageZero(zeros.sumOf { it.second.decalages.size }, zeros.flatMap { it.second.refusees })
+    }
+
+    /** Un cran de décalage au milieu d'un test se lirait comme une fuite, ou en cacherait une. */
+    private fun essaiEnCours(): Boolean = _pression.value.enCours.also {
+        if (it) _message.value = "Un test de pression est en cours : réglez les sondes une fois qu'il est terminé."
+    }
 
     fun oublier(adresse: String) {
         bluetooth.deconnecter(adresse)
