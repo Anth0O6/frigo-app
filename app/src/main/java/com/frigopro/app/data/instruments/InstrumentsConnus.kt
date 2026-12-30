@@ -43,6 +43,8 @@ data class InstrumentConnu(
     val role: Role = Role.LIBRE,
     val couleur: Int = 0,
     val vuLe: Long = 0,
+    /** Ce qu'on ajoute à ce que la sonde lit, zéro des pressions compris (voir [Corrections]). */
+    val decalages: Map<Grandeur, Double> = emptyMap(),
 )
 
 /** Où le registre est écrit : une chaîne, n'importe où. */
@@ -96,8 +98,18 @@ class InstrumentsConnus(private val rangement: RangementInstruments) {
     }
 
     fun vu(adresse: String, instant: Long) {
-        val i = trouver(adresse) ?: return
-        _liste.update { liste -> liste.map { if (it.adresse == adresse) i.copy(vuLe = instant) else it } }
+        if (trouver(adresse) == null) return
+        _liste.update { liste -> liste.map { if (it.adresse == adresse) it.copy(vuLe = instant) else it } }
+        ecrire()
+    }
+
+    /** Pose ces décalages et laisse les autres ; un décalage nul se retire. */
+    fun decaler(adresse: String, decalages: Map<Grandeur, Double>) {
+        _liste.update { liste ->
+            liste.map { i ->
+                if (i.adresse == adresse) i.copy(decalages = (i.decalages + decalages).filterValues { it != 0.0 }) else i
+            }
+        }
         ecrire()
     }
 

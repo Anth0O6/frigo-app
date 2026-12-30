@@ -154,6 +154,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │       ├── TramesElitech.kt   # protocole AA 55 (et FF 55, AT, expérimentaux)
 │       │   │       ├── TramesTesto.kt     # protocole SACP de testo
 │       │   │       ├── Pilotes.kt         # caractéristiques, ouverture, relances
+│       │   │       ├── Corrections.kt     # le décalage d'une sonde, le zéro des pressions
 │       │   │       ├── Postes.kt          # qui mesure quoi : BP, HP, aspiration…
 │       │   │       ├── CalculFrigo.kt     # saturations, surchauffe, sous-refroidissement
 │       │   │       ├── Diagnostic.kt      # sept indicateurs, signatures des causes, stabilité
@@ -1481,6 +1482,18 @@ exécutées en émulation) ; le détail octet par octet est dans le document
   montre encore sa dernière valeur, aucun calcul, essai ni enregistrement ne la
   lit. Une pression figée passerait pour une pression qui tient, et le test
   conclurait « pas de fuite » parce que le téléphone était au camion.
+- **Une sonde se décale, une pression se remet à zéro** (`Corrections`,
+  `ReglageSonde`), et c'est la même arithmétique : lu + décalage, gardé grandeur
+  par grandeur dans `InstrumentConnu.decalages`. Il s'applique **une seule fois**,
+  dans `EtatInstrument` (`brute` → `lecture`), si bien que tout l'aval — calcul,
+  essais, enregistrements — lit la valeur corrigée sans le savoir. Le zéro part
+  de la lecture brute, donc le refaire remplace le précédent. **Un capteur qui lit
+  plus de 0,5 bar refuse le zéro** : afficher « 0 bar » sur un flexible plein
+  serait le seul défaut dangereux de la fonction. Rien n'est envoyé à
+  l'instrument, dont l'écran ne change pas ; le vide ne se décale pas ; et aucun
+  réglage ne passe pendant un test de pression, où il se lirait comme une fuite.
+  Le décalage se donne par crans ou par la **valeur juste**, ce qui évite de se
+  tromper de signe. Le zéro est aussi sur la mesure en direct.
 - **La mesure s'enregistre toute seule** (`EnregistrementContinu`) tant qu'une
   sonde parle, à côté du geste « Enregistrer la mesure » : une
   `MesureEnregistree` ordinaire, dont `serie` porte la courbe entière, réécrite
@@ -1913,6 +1926,7 @@ l'APK : un test rouge bloque la publication.
 | `GarderEcranAllumeTest` | La veille bloquée tant que l'onglet est affiché, rendue dès qu'on le quitte |
 | `EssaisTest` | Une baisse due au refroidissement qui n'est pas une fuite, une vraie perte, le temps restant d'un tirage, une remontée humide contre une fuite |
 | `InstrumentsConnusTest` | Un nom qui survit au redémarrage, deux pinces identiques nommées et colorées différemment, un registre illisible |
+| `CorrectionsTest` | Le décalage qui ne touche que sa grandeur, le zéro de chaque pression qui laisse les températures, refusé sur un capteur sous pression ou au vide, les décalages gardés au redémarrage, remplacés et retirés, un registre d'avant relu, et « −0 » jamais affiché |
 | `MeteoTest` | Le pas de temps le plus proche de la mesure et non le premier, rien de rattaché au-delà de l'heure, chaque échec qui garde son sens, la position envoyée arrondie au kilomètre, l'adresse géocodée et le hasard écarté |
 | `MesuresRepositoryTest` | La position du téléphone avant l'adresse, l'adresse du client en repli, la mesure écrite sans réseau et rattrapée ensuite, rien qui sorte sans météo demandée, l'adresse introuvable gardée |
 | `EnregistrementContinuTest` | Rien de gardé sous la minute, une seule ligne réécrite, une journée entière bornée à 240 points, un changement de fluide ou un long silence qui ouvre un autre enregistrement, la ligne supprimée qui ne revient pas |

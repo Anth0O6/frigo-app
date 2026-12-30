@@ -34,8 +34,9 @@ object Nombres {
         // Les zéros inutiles ne se trouvent qu'après la virgule : sans elle,
         // « 450 » deviendrait « 45 ». Le cas se présentait dès qu'on demandait
         // zéro décimale, ce que fait le montant abrégé des tuiles.
-        if (!arrondi.contains(',')) return arrondi
-        return arrondi.trimEnd('0').trimEnd(',').ifEmpty { "0" }
+        val court = if (arrondi.contains(',')) arrondi.trimEnd('0').trimEnd(',').ifEmpty { "0" } else arrondi
+        // Un capteur remis à zéro lit « −0,001 » une seconde sur deux.
+        return if (court == "-0") "0" else court
     }
 
     /** Une masse de fluide : toujours deux décimales, comme sur une balance. */

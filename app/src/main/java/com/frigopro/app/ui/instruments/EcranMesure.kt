@@ -28,6 +28,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.frigopro.app.data.CourbesSaturation
 import com.frigopro.app.data.Fluides
+import com.frigopro.app.data.instruments.EtatInstrument
+import com.frigopro.app.data.instruments.EtatLiaison
+import com.frigopro.app.ui.composants.BoutonDiscret
 import com.frigopro.app.data.instruments.InstrumentConnu
 import com.frigopro.app.data.instruments.Plage
 import com.frigopro.app.data.instruments.Position
@@ -63,10 +66,17 @@ internal fun EcranMesureDirect(
     onFluide: (String) -> Unit,
     onMode: (ModeMachine) -> Unit,
     onSources: () -> Unit,
+    etats: Map<String, EtatInstrument>,
+    onZero: (Collection<String>) -> Unit,
     onEnregistrer: () -> Unit,
     onRetour: () -> Unit,
 ) {
     var choixFluide by remember { mutableStateOf(false) }
+    var zero by remember { mutableStateOf(false) }
+    val capteurs = instruments.filter { i ->
+        (mesure.sources[Poste.BP]?.adresse == i.adresse || mesure.sources[Poste.HP]?.adresse == i.adresse) &&
+            etats[i.adresse]?.liaison == EtatLiaison.CONNECTE
+    }
     val b = mesure.bilan
     val froid = mesure.mode == ModeMachine.FROID
     CadreInstruments(
@@ -141,6 +151,10 @@ internal fun EcranMesureDirect(
             )
         }
 
+        if (capteurs.isNotEmpty()) {
+            BoutonDiscret(texte = "Remettre les pressions à zéro", onClick = { zero = true }, modifier = Modifier.fillMaxWidth())
+        }
+
         if (mesure.historique.size >= 2) {
             Section(intitule = "Les dix dernières minutes") {
                 Carte {
@@ -174,6 +188,13 @@ internal fun EcranMesureDirect(
         }
     }
 
+    if (zero) {
+        DialogueZero(
+            capteurs = capteurs.map { it to etats[it.adresse] },
+            onConfirmer = { zero = false; onZero(capteurs.map { it.adresse }) },
+            onFermer = { zero = false },
+        )
+    }
     if (choixFluide) {
         DialogueFluide(fluide = mesure.fluide, onChoisir = { onFluide(it); choixFluide = false }, onFermer = { choixFluide = false })
     }

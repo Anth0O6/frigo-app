@@ -49,10 +49,15 @@ enum class EtatLiaison { DECONNECTE, CONNEXION, CONNECTE, PERDU }
 /** Ce qu'on sait d'un instrument en ce moment. */
 data class EtatInstrument(
     val liaison: EtatLiaison = EtatLiaison.DECONNECTE,
-    val lecture: Lecture = Lecture.RIEN,
+    /** Ce que la sonde a envoyé, avant tout décalage : seul le réglage d'une sonde s'en sert. */
+    val brute: Lecture = Lecture.RIEN,
     /** Horloge monotone de la dernière mesure, pour dire « il y a 12 s ». */
     val mesureLe: Long = 0,
+    val decalages: Map<Grandeur, Double> = emptyMap(),
 ) {
+    /** Ce qui s'affiche et se calcule : la lecture, décalages appliqués. */
+    val lecture: Lecture = Corrections.appliquer(brute, decalages)
+
     /**
      * Ce sur quoi on a le droit de calculer : rien, dès que la liaison est perdue.
      *
@@ -97,6 +102,13 @@ class GestionnaireInstruments(
     private val connexions = ConcurrentHashMap<String, ConnexionInstrument>()
 
     init {
+        // Un décalage réglé se voit tout de suite, sans attendre la prochaine trame.
+        portee.launch {
+            connus.liste.collect { liste ->
+                val decalages = liste.associate { it.adresse to it.decalages }
+                _etats.update { etats -> etats.mapValues { (a, e) -> e.copy(decalages = decalages[a].orEmpty()) } }
+            }
+        }
         // Des sondes rangées dans leur mallette ne doivent pas vider la batterie
         // la nuit : au bout d'une heure sans entendre personne, on renonce.
         // Une heure et non dix minutes, parce qu'on laisse un test de pression
@@ -182,7 +194,10 @@ class GestionnaireInstruments(
     }
 
     private fun publier(adresse: String, transformation: (EtatInstrument) -> EtatInstrument) {
-        _etats.update { etats -> etats + (adresse to transformation(etats[adresse] ?: EtatInstrument())) }
+        _etats.update { etats ->
+            val etat = transformation(etats[adresse] ?: EtatInstrument())
+            etats + (adresse to etat.copy(decalages = connus.trouver(adresse)?.decalages.orEmpty()))
+        }
     }
 
     // — Une connexion ———————————————————————————————————————————————————————
@@ -304,7 +319,7 @@ class GestionnaireInstruments(
             if (!activerNotifications(g, n)) { g.disconnect(); return@launch }
             tentatives = 0
             // La lecture repart de rien : celle d'avant la coupure n'est plus une mesure.
-            publier { it.copy(liaison = EtatLiaison.CONNECTE, lecture = Lecture.RIEN) }
+            publier { it.copy(liaison = EtatLiaison.CONNECTE, brute = Lecture.RIEN) }
             connus.vu(appareil.address, System.currentTimeMillis())
             derniereMesure = SystemClock.elapsedRealtime()
             pilote.ouverture().forEach { ecrire(it); delay(80) }
@@ -332,7 +347,7 @@ class GestionnaireInstruments(
             val lecture = pilote.recevoir(octets)
             if (lecture.vide) return
             derniereMesure = SystemClock.elapsedRealtime()
-            publier { it.copy(lecture = it.lecture.fusionner(lecture), mesureLe = derniereMesure) }
+            publier { it.copy(brute = it.brute.fusionner(lecture), mesureLe = derniereMesure) }
         }
 
         private fun perdue() {

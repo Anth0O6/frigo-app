@@ -221,6 +221,8 @@ fun InstrumentsRoute(
                     instrument = instrument,
                     etat = etats[instrument.adresse],
                     onModifier = viewModel::modifier,
+                    onDecaler = { grandeur, decalage -> viewModel.decaler(instrument.adresse, grandeur, decalage) },
+                    onZero = { viewModel.remettreAZero(listOf(instrument.adresse)) },
                     onOublier = { viewModel.oublier(instrument.adresse) },
                     onRetour = { onVue(VueInstruments.ACCUEIL) },
                 )
@@ -233,6 +235,8 @@ fun InstrumentsRoute(
             onFluide = viewModel::choisirFluide,
             onMode = viewModel::choisirMode,
             onSources = { onVue(VueInstruments.SOURCES) },
+            etats = etats,
+            onZero = viewModel::remettreAZero,
             onEnregistrer = { enregistrer = false },
             onRetour = { onVue(VueInstruments.ACCUEIL) },
         )
