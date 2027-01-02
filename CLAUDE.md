@@ -87,6 +87,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │   │   ├── ChampMagnetique.kt     # ce qu'un magnétomètre sait dire, et pas plus
 │       │   │   ├── VerificationFluide.kt  # « j'ai recoupé cette courbe »
 │       │   │   ├── Depannage.kt           # les pistes déduites des relevés
+│       │   │   ├── DepannageDaikin.kt     # sondes Daikin R32 et contrôles du défaut F3
 │       │   │   ├── Releve.kt              # relevés, fluide, pièces posées
 │       │   │   ├── Devis.kt               # devis, lignes, et les totaux partagés
 │       │   │   ├── ChiffrageTtc.kt        # HT ↔ TTC, et les sous-totaux par famille
@@ -233,6 +234,7 @@ nécessaire pour `LocalDate` et `LocalTime`.
 │       │       ├── EcranOutils.kt       # les outils de l'Atelier, et le cadre d'un outil
 │       │       ├── OutilsCalculs.kt     # convertisseur, bilan, F-Gas, fiche fluide
 │       │       ├── OutilSubstitution.kt # par quoi remplacer, et à quel prix
+│       │       ├── OutilDaikin.kt       # le F3 pas à pas, et une sonde comparée à sa table
 │       │       ├── OutilChampMagnetique.kt # bobine alimentée, aimant, contacteur collé
 │       │       ├── LecteurChamp.kt     # la seule classe qui parle au magnétomètre
 │       │       ├── OutilsViewModel.kt
@@ -1222,6 +1224,13 @@ Découpage en trois couches, sens de dépendance `ui → data` uniquement :
   question de celle qui gagne. La **fiche fluide** met la classe de sécurité avant
   le GWP, et c'est volontaire : le GWP décide d'une paperasse, la classe décide de
   la façon de travailler et de ce qui peut prendre feu.
+  **Le dépannage Daikin** (`DepannageDaikin`, `OutilDaikin`) est le seul outil
+  attaché à une marque. Il donne le défaut F3 dans l'ordre des contrôles et
+  compare une sonde débranchée à sa table, en disant la température que la carte
+  croit lire. Les valeurs sont celles que Daikin imprime, jamais une loi ajustée ;
+  elles viennent de manuels de modèles **proches**, celui de l'ARXC-E étant
+  introuvable, et l'écran le dit. Les lignes de 54 à 58 °C de l'ESIE16-02B, décalées
+  à l'impression, ne sont pas reprises. Un autre code ne s'ajoute qu'avec sa source.
   **Le champ magnétique est le seul outil qui *mesure*** plutôt que de calculer, et
   c'est pour cela qu'il ferme la liste : les six autres répondent à une question
   qu'on se pose de tête, celui-ci demande d'approcher le téléphone d'une bobine. Il
@@ -1905,6 +1914,7 @@ l'APK : un test rouge bloque la publication.
 | `MaterielViewModelTest` | Article et fournisseur créés qui s'ouvrent, l'ordre français gardé sous le manquant, le filtre de ville qui replie les accents |
 | `DegressifTest` | Le prix par rang et non par tranche, le total qui ne décroît jamais quand on ajoute une unité, les rangs au même prix regroupés, la dégression devenue lignes de devis |
 | `RentabiliteTest` | Le coût direct qui additionne temps, pièces et fluide, le fluide repris qui ne coûte rien, le calcul qui se tait faute de coût horaire, la perte qui se voit, et le coût interne jamais confondu avec le taux facturé |
+| `DepannageDaikinTest` | La table des sondes qui décroît sans ligne décalée, une valeur entre deux lignes qui retombe sur le manuel, rien d'extrapolé, la résistance trop basse qui se lit trop chaud, la coupure et le court-circuit sans température |
 | `SubstitutionTest` | Toute piste au catalogue, l'ordre par GWP croissant, le passage en A2L signalé, la hausse de GWP jamais tue, rien d'inventé hors table |
 | `ChampMagnetiqueTest` | Le champ terrestre qui ne déclenche rien, la main qui bouge qui n'est pas un champ, le champ qui s'oppose et se détecte quand même, la saturation jugée contre la plage de l'appareil, et le tremblement qui ne fait pas passer un aimant pour une bobine |
 | `MaintenanceTest` | L'arithmétique du plan : un trimestre qui n'a pas quatre-vingt-dix jours, l'échéance tirée de la dernière visite ou de l'entrée au plan, le retard en jours, les occurrences attendues d'une machine arrivée en cours de route, le taux qui n'existe pas quand rien n'était attendu |

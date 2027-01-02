@@ -60,6 +60,7 @@ private val OutilsRapides = listOf(Outil.REGLETTE, Outil.CONVERTISSEUR, Outil.BI
 /** Le libellé court d'un outil, sous sa tuile : quatre tuiles sur la largeur. */
 private fun Outil.court(): String = when (this) {
     Outil.REGLETTE -> "P / T"
+    Outil.DAIKIN -> "Daikin"
     Outil.CONVERTISSEUR -> "Conversion"
     Outil.BILAN -> "Puissance"
     Outil.FGAS -> "F-Gas"

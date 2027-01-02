@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.PublishedWithChanges
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Straighten
@@ -58,6 +59,16 @@ enum class Outil(
         "Surchauffe et sous-refroidissement, vingt-trois fluides",
         Icons.Filled.Straighten,
     ),
+
+    /**
+     * Deuxième, parce qu'on l'ouvre comme la réglette : machine en panne, capot
+     * ouvert. Les outils suivants se consultent au calme.
+     */
+    DAIKIN(
+        "Dépannage Daikin",
+        "Défaut F3 : quoi tester, et la valeur des sondes",
+        Icons.Filled.Build,
+    ),
     CONVERTISSEUR(
         "Convertisseur d'unités",
         "bar et psi, °C et °F, kW et BTU/h, frigories",
@@ -87,7 +98,7 @@ enum class Outil(
     /**
      * Le seul outil qui **mesure** quelque chose plutôt que de calculer.
      *
-     * Il ferme la marche pour cette raison : les six autres répondent à une
+     * Il ferme la marche pour cette raison : les autres répondent à une
      * question qu'on se pose de tête, celui-ci demande d'approcher le téléphone
      * d'une bobine. Son sous-titre dit ce qu'il trouve et non ce qu'il est — un
      * « magnétomètre » ne dit rien à personne, « cette bobine est-elle
@@ -143,6 +154,7 @@ fun OutilsRoute(
                 onVerifier = viewModel::onVerifierFluide,
             )
 
+            Outil.DAIKIN -> OutilDaikin()
             Outil.CONVERTISSEUR -> OutilConvertisseur()
             Outil.BILAN -> OutilBilanPuissance()
             Outil.FGAS -> OutilControleEtancheite()
